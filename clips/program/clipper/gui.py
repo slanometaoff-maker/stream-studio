@@ -494,8 +494,10 @@ class App(tk.Tk):
         self.btn_run = ttk.Button(row, text="Нарезать", style="Big.TButton", command=self._on_run,
                                   state="disabled")
         self.btn_run.pack(side="left")
-        self.btn_cancel = ttk.Button(row, text="Отмена", command=self._on_cancel, state="disabled")
+        self.btn_cancel = ttk.Button(row, text="Остановить", command=self._on_cancel, state="disabled")
         self.btn_cancel.pack(side="left", padx=10)
+        self.btn_pause = ttk.Button(row, text="Пауза / Продолжить", command=self._on_pause)
+        self.btn_pause.pack(side="left", padx=(0, 10))
         self.btn_editor = ttk.Button(row, text="Открыть редактор нарезок", command=self._open_editor,
                                      state="disabled")
         self.btn_editor.pack(side="left")
@@ -714,6 +716,8 @@ class App(tk.Tk):
 
     def _start_thread(self, target):
         self.cancel = CancelToken()
+        from .ffutil import PAUSE
+        PAUSE.clear()
         token = self.cancel
         set_eco(self.settings.get("eco", "gentle"))
         apply_priority()
@@ -1069,7 +1073,20 @@ class App(tk.Tk):
         self._set_busy(False)
         self._open_editor()
 
+    def _on_pause(self):
+        from .ffutil import PAUSE
+        if str(self.btn_cancel.cget("state")) == "disabled":
+            return
+        if PAUSE.is_set():
+            PAUSE.clear()
+            self.status.configure(text="Продолжаю…")
+        else:
+            PAUSE.set()
+            self.status.configure(text="Пауза: текущий шаг доделается и нарезка подождёт")
+
     def _on_cancel(self):
+        from .ffutil import PAUSE
+        PAUSE.clear()
         if self.cancel:
             self.cancel.cancel()
             self.status.configure(text="Останавливаю…")
@@ -1671,7 +1688,7 @@ class SettingsDialog(tk.Toplevel):
         self.auto_update = tk.BooleanVar(value=bool(s.get("auto_update", True)))
         ttk.Checkbutton(upd, text="Проверять обновления при запуске", variable=self.auto_update).grid(
             row=1, column=0, columnspan=3, sticky="w")
-        ttk.Label(upd, text="Адрес обновлений (ЛОГИН/slanarezki)").grid(row=2, column=0, sticky="w", pady=4)
+        ttk.Label(upd, text="Адрес обновлений (ЛОГИН/репозиторий)").grid(row=2, column=0, sticky="w", pady=4)
         self.update_url = tk.StringVar(value=s.get("update_url", ""))
         e5 = ttk.Entry(upd, textvariable=self.update_url)
         e5.grid(row=2, column=1, columnspan=2, sticky="ew", padx=(10, 0))

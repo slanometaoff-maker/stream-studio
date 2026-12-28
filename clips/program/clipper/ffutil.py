@@ -15,6 +15,14 @@ class Cancelled(Exception):
     """Пользователь нажал «Отмена»."""
 
 
+PAUSE = threading.Event()
+
+
+def wait_if_paused(cancel=None):
+    while PAUSE.is_set() and not (cancel and cancel.cancelled):
+        time.sleep(0.3)
+
+
 class CancelToken:
     def __init__(self):
         self._event = threading.Event()
@@ -26,6 +34,7 @@ class CancelToken:
         return self._event.is_set()
 
     def check(self):
+        wait_if_paused(self)
         if self._event.is_set():
             raise Cancelled()
 
@@ -167,6 +176,7 @@ def apply_priority():
 
 
 def breathe(units=1.0):
+    wait_if_paused()
     """Короткая пауза между тяжёлыми шагами, чтобы процессор не работал «в полку»."""
     t = {"full": 0.0, "gentle": 0.15, "stream": 0.8}[eco_level()] * units
     if t > 0:

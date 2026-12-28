@@ -199,14 +199,14 @@ const all=[...document.querySelectorAll('section')],name=s=>s.querySelector('h2'
 const order=['Чат','Музыка','Аукцион','Розыгрыш','Прогнозы','Свои награды','Мои виджеты','Статистика','Баллы зрителей','История','Команды','Баллы и цены','Серии','Виджеты для OBS','Модераторы','Роли и ачивки','Клавиши и кулдауны','Игры','Эфир','OBS','Категории','Подключение'];
 all.sort((a,b)=>order.indexOf(name(a))-order.indexOf(name(b)));
 const top=document.createElement('div'),grid=document.createElement('div');top.id='top';grid.id='grid';nav.textContent='';document.body.append(top,grid);
-let saved={};try{saved=JSON.parse(localStorage.layout||'{}')}catch{}
+let saved={};try{saved=JSON.parse(localStorage.layout2||'{}')}catch{}
 const cats={
-'Баллы':{n:4,s:['Баллы и цены','Свои награды','Баллы зрителей','История'],l:['Баллы и цены','Команды','Свои награды','Баллы зрителей','Аукцион','Розыгрыш','Прогнозы','Игры','Серии','Роли и ачивки','Статистика','История']},
+'Баллы':{n:4,s:['Баллы и цены','Свои награды','Баллы зрителей','Чат'],l:['Чат','Баллы и цены','Команды','Свои награды','Баллы зрителей','Аукцион','Розыгрыш','Прогнозы','Игры','Серии','Роли и ачивки','Статистика','История']},
 'Настройки стрима':{n:4,s:['Чат','Подключение','Виджеты для OBS','OBS'],l:['Подключение','Чат','Виджеты для OBS','Мои виджеты','Эфир','OBS','Категории','Клавиши и кулдауны','Модераторы']},
 'Музыка':{n:2,s:['Музыка','Чат'],l:['Музыка','Чат','Виджеты для OBS']}};
 let cat=cats[saved.cat]?saved.cat:'Баллы';saved=saved.cats||{};
 let n,slots,act=0;const load=()=>{({n,slots}={n:cats[cat].n,slots:[...cats[cat].s],...saved[cat]});act=0;};load();
-function draw(){saved[cat]={n,slots};localStorage.layout=JSON.stringify({cat,cats:saved});
+function draw(){saved[cat]={n,slots};localStorage.layout2=JSON.stringify({cat,cats:saved});
 for(const b of nav.children)if(b.dataset.s)b.hidden=!cats[cat].l.includes(b.dataset.s);
 for(const b of top.children)if(b.dataset.cat)b.classList.toggle('on',b.dataset.cat===cat);act=Math.min(act,n-1);grid.dataset.n=n;document.body.append(...all);all.forEach(s=>s.hidden=true);grid.textContent='';
 for(let i=0;i<n;i++){const p=document.createElement('div');p.className='pane'+(i===act&&n>1?' act':'');const s=all.find(s=>name(s)===slots[i]);if(s){s.hidden=false;p.append(s)}
@@ -544,3 +544,25 @@ $('lots').replaceChildren(...lots.map(([k,n],i)=>{const name=k.slice(1),r=docume
 const del=document.createElement('button');del.textContent='🗑';del.onclick=async()=>{await post({lot:{name,del:true}});tick()};c(i+1);c(name);c(inp);c(Math.round(n/sum*100)+'%');c(del);return r}))}
 tick();setInterval(tick,1000)}</script>
 <script>window.secs=p=>(+$(p+'s').value||0)+60*(+$(p+'m').value||0)+3600*(+$(p+'h').value||0);</script>
+<dialog id="help" style="max-width:640px;line-height:1.45">
+<h3>Как пользоваться</h3>
+<p>Все твои данные (вход в Twitch, баллы, настройки, нарезки) хранятся только на этом компьютере.</p>
+<p><b>1. Подключи Twitch (один раз)</b></p>
+<ol><li>Включи на Twitch двухфакторную защиту.</li>
+<li>Открой dev.twitch.tv/console/apps и нажми «Register Your Application».</li>
+<li>Name: любое своё. OAuth Redirect URL: <code>http://localhost:3000</code>. Category: Chat Bot. Client Type: Public.</li>
+<li>Открой созданное приложение и скопируй Client ID.</li>
+<li>Здесь: «Настройки стрима» → «Подключение» → вставь Client ID → «Войти через Twitch».</li></ol>
+<p>Токен вручную вписывать не нужно: кнопка «Войти через Twitch» получает его сама. Никому его не показывай.</p>
+<p><b>Пароль OBS</b>: в OBS открой «Сервис» → «Настройки сервера WebSocket», включи сервер, нажми «Показать сведения о подключении» и скопируй пароль в раздел «OBS».</p>
+<p><b>2. OBS</b>: «Настройки стрима» → «Виджеты для OBS» → скопируй ссылку и добавь в OBS источник «Браузер».</p>
+<p><b>3. Нарезки</b>: открой «Нарезки», вставь ссылку на запись стрима и нажми «Нарезать». Можно уйти в другой раздел, только не закрывай приложение.</p>
+<p><b>4. Баллы и музыка</b>: цены, награды и очередь треков в своих разделах. После изменений нажми «Сохранить всё».</p>
+<p><b>Обновления</b>: приложение проверяет их само при запуске.</p>
+<button onclick="this.closest('dialog').close()">Понятно</button>
+</dialog>
+<script>{const h=document.getElementById('help'),b=document.createElement('button');b.textContent='❓ Как пользоваться';b.onclick=()=>h.showModal();document.getElementById('home').append(b);
+if(location.hostname==='localhost'&&!localStorage.helpSeen&&!location.hash.includes('access_token')){localStorage.helpSeen=1;h.showModal()}}</script>
+<script>{const b=document.createElement('button');b.textContent='💬 Помощь, поломка или идея';
+b.onclick=()=>window.open('https://github.com/slanometaoff-maker/stream-studio/issues/new?title='+encodeURIComponent('Помощь / поломка / идея: ')+'&body='+encodeURIComponent('Опиши, что случилось или что добавить. Это сообщение увидят все, не пиши пароли и токены.'));
+document.getElementById('home').append(b)}</script>

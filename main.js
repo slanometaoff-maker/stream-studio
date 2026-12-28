@@ -1,4 +1,4 @@
-const {app,BrowserWindow,dialog,screen}=require('electron');
+const {app,BrowserWindow,dialog,screen,shell}=require('electron');
 if(!app.requestSingleInstanceLock())app.quit();
 else{
   let win,clips=null,manual=false,ready=false;
@@ -57,6 +57,7 @@ else{
     process.env.TMI=require.resolve('tmi.js');
     require('./bot.js');
     win=new BrowserWindow({width:1280,height:900,title:'Стрим Студия',autoHideMenuBar:true});
+    win.webContents.setWindowOpenHandler(({url})=>{if(!url.startsWith('https://github.com/'))return {action:'allow'};shell.openExternal(url);return {action:'deny'};});
     for(const e of ['move','resize','minimize','restore','maximize','unmaximize'])win.on(e,place);
     win.on('closed',()=>clips?.kill());
     setTimeout(()=>win.loadURL('http://localhost:3000'),500);
