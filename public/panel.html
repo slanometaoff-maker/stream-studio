@@ -189,7 +189,7 @@ nav button{text-align:left;border-color:transparent!important;padding:9px 12px}
 #home{display:none;position:fixed;inset:0;flex-direction:column;align-items:center;justify-content:center;gap:24px;z-index:5}
 #cards{display:grid;grid-template-columns:repeat(2,240px);gap:14px}#cards button{font-size:22px;padding:36px 12px}
 body[data-view=home] #home{display:flex}body:not([data-view=panel]) nav,body:not([data-view=panel]) footer,body:not([data-view=panel]) #grid,body:not([data-view=panel]) #top button[data-n]{display:none!important}
-body[data-view=clips] #top .gear{display:none}body[data-view=panel] #top .gear{display:none}nav button[hidden]{display:none}#top button.on{background:#8884}
+body[data-view=home] #top{display:none!important}body[data-view=clips] #top{left:8px}body[data-view=clips] #top .gear{display:none}body[data-view=panel] #top .gear{display:none}nav button[hidden]{display:none}#top button.on{background:#8884}
 #grid{display:grid;gap:8px;height:100%;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(0,1fr)}#grid[data-n="1"]{grid-template-columns:1fr}
 .pane{border:1px solid #8886;border-radius:10px;padding:0 12px;overflow:auto;min-width:0}.pane.act{border:2px solid #9146ff}.pane h2{font-size:18px}
 .pane input{min-width:0;max-width:100%}.pane label{gap:8px}</style>
@@ -207,9 +207,9 @@ const cats={
 let cat=cats[saved.cat]?saved.cat:'Баллы';saved=saved.cats||{};
 let n,slots,act=0;const load=()=>{({n,slots}={n:cats[cat].n,slots:[...cats[cat].s],...saved[cat]});act=0;};load();
 function draw(){saved[cat]={n,slots};localStorage.layout2=JSON.stringify({cat,cats:saved});
-for(const b of nav.children)if(b.dataset.s)b.hidden=!cats[cat].l.includes(b.dataset.s);
+for(const b of nav.children)if(b.dataset.s)b.hidden=!cats[cat].l.includes(b.dataset.s)||!!window.offSections?.has(b.dataset.s);
 for(const b of top.children)if(b.dataset.cat)b.classList.toggle('on',b.dataset.cat===cat);act=Math.min(act,n-1);grid.dataset.n=n;document.body.append(...all);all.forEach(s=>s.hidden=true);grid.textContent='';
-for(let i=0;i<n;i++){const p=document.createElement('div');p.className='pane'+(i===act&&n>1?' act':'');const s=all.find(s=>name(s)===slots[i]);if(s){s.hidden=false;p.append(s)}
+for(let i=0;i<n;i++){const p=document.createElement('div');p.className='pane'+(i===act&&n>1?' act':'');const s=all.find(s=>name(s)===slots[i]&&!window.offSections?.has(slots[i]));if(s){s.hidden=false;p.append(s)}
 p.onpointerdown=()=>{act=i;[...grid.children].forEach((x,k)=>x.classList.toggle('act',k===i&&n>1))};grid.append(p)}
 [...top.children].forEach(b=>{if(b.dataset.n)b.classList.toggle('on',+b.dataset.n===n)})}
 for(const [k,t] of [[1,'1 экран'],[2,'2 экрана'],[4,'4 экрана']]){const b=document.createElement('button');b.dataset.n=k;b.textContent=t;b.onclick=()=>{n=k;draw()};top.append(b)}
@@ -566,3 +566,15 @@ if(location.hostname==='localhost'&&!localStorage.helpSeen&&!location.hash.inclu
 <script>{const b=document.createElement('button');b.textContent='💬 Помощь, поломка или идея';
 b.onclick=()=>window.open('https://github.com/slanometaoff-maker/stream-studio/issues/new?title='+encodeURIComponent('Помощь / поломка / идея: ')+'&body='+encodeURIComponent('Опиши, что случилось или что добавить. Это сообщение увидят все, не пиши пароли и токены.'));
 document.getElementById('home').append(b)}</script>
+<script>{const b=document.createElement('button');b.textContent='Скопировать ссылку маленького плеера';
+b.onclick=()=>{navigator.clipboard.writeText('http://localhost:3000/music#mini');b.textContent='Скопировано: маленький плеер'};
+document.getElementById('now').closest('section').append(b)}</script>
+<dialog id="feat"><h3>Функции</h3><p>Сними галочку, чтобы отключить. Включить можно в любой момент.</p><div></div><button onclick="this.closest('dialog').close()">Готово</button></dialog>
+<script>{const L={clips:['Нарезки'],points:['Баллы','Баллы и цены','Свои награды','Баллы зрителей','Аукцион','Прогнозы','Игры'],raffle:['Розыгрыш'],auction:['Аукцион'],predict:['Прогнозы'],games:['Игры'],music:['Музыка'],obs:['OBS']};
+const home=document.getElementById('home'),dlg=document.getElementById('feat'),btn=document.createElement('button');let F={};
+const send=v=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({features:v})}).then(r=>r.json());
+function show(){window.offSections=new Set();for(const k in L)if(F[k]===false)L[k].forEach(s=>s!=='Баллы'&&offSections.add(s));
+for(const c of home.querySelectorAll('#cards button')){const t=c.textContent;c.hidden=(F.clips===false&&t.includes('Нарезки'))||(F.music===false&&t.includes('Музыка'))||(F.points===false&&F.raffle===false&&t.includes('Баллы'))}}
+for(const k in L){const l=document.createElement('label'),i=document.createElement('input');i.type='checkbox';i.dataset.f=k;i.onchange=async()=>{F=await send({[k]:i.checked});show()};l.append(L[k][0]+(k==='points'?' (и всё, что тратит баллы)':''),i);dlg.querySelector('div').append(l)}
+btn.textContent='🧩 Функции';btn.onclick=()=>dlg.showModal();home.append(btn);
+send({}).then(v=>{F=v;for(const i of dlg.querySelectorAll('input'))i.checked=F[i.dataset.f]!==false;show()})}</script>

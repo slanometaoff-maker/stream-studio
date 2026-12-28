@@ -1,9 +1,11 @@
 <!doctype html><meta charset="utf-8"><style>body{margin:0;font:600 22px system-ui;color:#fff}#box{width:480px;background:#18122b;border-left:8px solid #9146ff;opacity:0;transform:translateY(20px);transition:opacity 1s,transform 1s}#box.on{opacity:1;transform:none}#t{padding:10px 14px}</style>
+<style>.mini #box{width:356px;font-size:16px}</style>
 <div id="box"><div id="p"></div><div id="t"></div></div>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
 let player,ready,state,playing,ver,level=0,ramp,switching=false;
 const $=id=>document.getElementById(id);
+const mini=location.hash==='#mini';if(mini)document.body.className='mini';
 const report=d=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
 function fade(to,ms,then){clearInterval(ramp);const from=level,start=Date.now();ramp=setInterval(()=>{const k=Math.min(1,(Date.now()-start)/ms);level=from+(to-from)*k;player.setVolume(Math.round(level));if(k===1){clearInterval(ramp);then?.()}},50)}
 function apply(){if(!ready||!state||switching)return;const c=state.current;
@@ -15,7 +17,7 @@ player.setPlaybackRate(state.rate);
 if(state.paused)fade(0,600,()=>player.pauseVideo());else{player.playVideo();fade(state.volume??30,2000)}}
 setInterval(()=>{if(!ready||!playing||switching||state.paused)return;const left=(player.getDuration()-player.getCurrentTime())/state.rate;
 if(left>0&&left<3&&level>state.volume*left/3)fade(state.volume*Math.max(0,left-.3)/3,250)},250);
-function onYouTubeIframeAPIReady(){player=new YT.Player('p',{width:480,height:270,playerVars:{autoplay:1},events:{
+function onYouTubeIframeAPIReady(){player=new YT.Player('p',{width:mini?356:480,height:mini?200:270,playerVars:{autoplay:1},events:{
 onReady:()=>{ready=true;apply()},onStateChange:e=>{if(e.data===1&&state&&player.getPlaybackRate()!==state.rate)player.setPlaybackRate(state.rate);if(e.data===0)report({ended:playing})},onError:e=>report({failed:playing,code:e.data})}})}
 new EventSource('/events').onmessage=e=>{const d=JSON.parse(e.data);if(d.type==='state'){if(ver&&d.ver!==ver)location.reload();ver=d.ver;state=d;apply()}};
 </script>

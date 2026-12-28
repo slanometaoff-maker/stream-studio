@@ -1,6 +1,6 @@
 {
   "name": "twitch-bot",
-  "productName": "TwitchBot",
+  "productName": "StreamStudio",
   "version": "7.0.0",
   "twitchClientId": "",
   "main": "main.js",
@@ -30,18 +30,25 @@
     "nsis": {
       "createDesktopShortcut": "always",
       "shortcutName": "Стрим Студия",
-      "artifactName": "StreamStudio-Setup-${version}.${ext}"
+      "artifactName": "StreamStudio-Setup-${version}.${ext}",
+      "installerIcon": "clips/program/icon.ico",
+      "uninstallerIcon": "clips/program/icon.ico"
     },
     "extraResources": [
       {
         "from": "clips/dist/NarezkiIzStrima",
         "to": "narezki"
+      },
+      {
+        "from": "clips/program/icon.ico",
+        "to": "icon.ico"
       }
     ],
     "publish": {
       "provider": "github",
       "releaseType": "release"
-    }
+    },
+    "productName": "StreamStudio"
   },
   "description": "Стрим Студия: нарезки, баллы, настройки стрима, музыка"
 }

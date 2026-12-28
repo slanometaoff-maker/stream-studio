@@ -58,7 +58,7 @@ function next(){paused=false;current=queue.shift()||null;sync();if(current&&!cur
 
 async function order(name,link){
   let id=(link||'').match(/(?:youtu\.be\/|[?&]v=|shorts\/)([\w-]{11})/)?.[1];
-  const price=free(name)?0:db.settings.songPrice,u=user(name);
+  const price=free(name)||!on('points')?0:db.settings.songPrice,u=user(name);
   if(!link)return say(`@${name}, пиши так: ${c('order')} название или ссылка. Цена: ${price}`);
   if(u.points<price)return say(`@${name}, не хватает баллов: ${u.points}/${price}`);
   u.points-=price;
@@ -75,6 +75,9 @@ async function order(name,link){
   if(!current)next();else sync();
 }
 
+const on=f=>db.features?.[f]!==false;
+const GROUP={points:'points',bonus:'points',rewards:'points',buy:'points',give:'points',bet:'auction',predict:'predict',order:'music',song:'music',queue:'music',skip:'music',volume:'music'};
+const allowed=g=>on(g)&&(!['auction','predict','games'].includes(g)||on('points'));
 function onMessage(ch,tags,msg,self){
   if(self)return;
   if(tags['source-room-id']&&tags['source-room-id']!==tags['room-id'])return; // зритель из коллаба
@@ -87,8 +90,11 @@ function onMessage(ch,tags,msg,self){
   const x=st(name);if(tags.mod)user(name).mod=true;if(tags['display-name'])x.dn=tags['display-name'];
   if(/^!(cat|категория)$/i.test(cmd)){if((name===channel||tags.mod)&&args.length)setCategory(args.join(' ')).then(ok=>{if(!ok)log(`Категория не найдена: ${args.join(' ')}`);},e=>log(e.message)).finally(save);return;}x.msg++;if(!cmd.startsWith('!'))style(x,msg);if(live&&db.sessions?.length){db.sessions.at(-1).msg++;seat(name).m++;}const day=new Date().toLocaleDateString('ru');x.days=x.days||{};x.days[day]=(x.days[day]||0)+1;x.ch+=msg.length;x.last=Date.now();if(tags['reply-parent-msg-id'])x.rep++;
   if(Object.keys(DEF).some(k=>!db.off[k]&&words(k).some(w=>typed.includes(w)))||db.own.some(o=>typed.includes('!'+o.name.toLowerCase().replace(/^!+/,'')))||(cmd.startsWith('!')&&find(msg.trim().slice(1))))x.cmd++;
+  const fk=Object.keys(DEF).find(k=>words(k).some(w=>typed.includes(w)))||(typed.includes('!заказать')?'order':typed.includes('!награда')?'rewards':null);
+  if(fk&&GROUP[fk]&&!allowed(GROUP[fk]))return;
+  if(!on('points')&&cmd.startsWith('!')&&find(msg.trim().slice(1)))return;
   if(extra(name,typed,args))return;
-  if(casino(name,typed,args))return;
+  if(allowed('games')&&casino(name,typed,args))return;
   const key=Object.keys(DEF).find(k=>words(k).some(w=>typed.includes(w)))||(typed.includes('!заказать')?'order':typed.includes('!награда')?'rewards':null);
   if(!key&&cmd.startsWith('!')){const r=find(msg.trim().slice(1));if(r)return buy(name,r);}
   const mine=db.own.find(o=>typed.includes('!'+o.name.toLowerCase().replace(/^!+/,'')));
@@ -133,6 +139,7 @@ async function helix(p){
 // Баллы за просмотр: только пока стрим идёт
 async function accrue(){
   let names;
+  if(!on('points'))return;
   try{
     if(!(await helix('streams?user_login='+channel)).length)return;
     const [b]=await helix('users?login='+channel);
@@ -192,6 +199,7 @@ const handler=(req,res)=>{
       try{
         const d=JSON.parse(body);
         if(req.mod)filterMod(d,req.mod);
+        if(d.features){if(!req.mod){db.features={...db.features,...d.features};save();}return res.end(JSON.stringify(db.features||{}));}
         if(d.clipsView!==undefined)return res.end(req.mod?'Нарезки доступны только стримеру':global.clipsView?global.clipsView(!!d.clipsView):'Нарезки открываются только в приложении');
         const WHAT={rewards:'награды',widgets:'виджеты',commands:'команды',off:'вкл/выкл команд',own:'свои команды',lists:'списки',black:'чёрный список',settings:'настройки'};
         const fxKeys=()=>[...db.rewards,...db.widgets.filter(w=>w.on!==false)].map(x=>JSON.stringify({name:x.name,image:x.image||''}));
@@ -228,12 +236,12 @@ const handler=(req,res)=>{
           local.run(true,()=>onMessage('',tags,t,false));
         }
         const g=d.game,p=d.pred;
-        if(g?.start&&!db.game)db.game={type:g.start,mode:g.mode,word:'!'+String(g.word||'120').replace(/^!+/,'').toLowerCase(),ends:Date.now()+Math.max(10,+g.seconds||120)*1000,lots:{},bets:[]};
+        if(g?.start&&!db.game&&allowed(g.start==='auction'?'auction':'raffle'))db.game={type:g.start,mode:g.mode,word:'!'+String(g.word||'120').replace(/^!+/,'').toLowerCase(),ends:Date.now()+Math.max(10,+g.seconds||120)*1000,lots:{},bets:[]};
         if(g?.stop){if(db.game&&g.mode)db.game.mode=g.mode;finish(g.stop==='cancel');}
         if(g?.extend!==undefined&&db.game)db.game.extend=Math.max(0,+g.extend||0);
         if(d.lot)lotAction(d.lot);
         if(d.timer)timerAction(d.timer);
-        if(p?.start&&!db.pred){const options=String(p.options).split(',').map(x=>x.trim()).filter(Boolean);
+        if(p?.start&&!db.pred&&allowed('predict')){const options=String(p.options).split(',').map(x=>x.trim()).filter(Boolean);
           if(options.length>1){db.pred={title:String(p.title),options,ends:Date.now()+Math.max(10,+p.seconds||120)*1000,bets:{}};say(`Прогноз «${p.title}»: ${options.map((o,k)=>k+1+') '+o).join(', ')}. Ставь: ${c('predict')} номер баллы`);}}
         if(p&&'win' in p)settle(p.win);
         if(d.refund)refund(d.refund);
@@ -254,7 +262,7 @@ const handler=(req,res)=>{
         if(d.fire)trigger(String(d.fire));
         for(const k of ['roles','ach','cd','keys'])if(Array.isArray(d[k])){db[k]=d[k];if(k==='keys')bindKeys();}
         if(d.grant)grant(d.grant);
-        if(d.play?.text)return addTrack(String(d.play.text).trim(),!!d.play.now).then(t=>res.end(t));
+        if(d.play?.text&&on('music'))return addTrack(String(d.play.text).trim(),!!d.play.now).then(t=>res.end(t));
         if(d.fun&&!req.mod){db.fun={...db.fun,...d.fun};db.fun.rtp=Math.max(10,Math.min(100,+db.fun.rtp||95));}
         if(d.black)checkQueue();
         if(d.skip)next();
@@ -527,6 +535,7 @@ function seat(n){const x=db.sessions.at(-1);x.v=x.v||{};return x.v[n]||(x.v[n]={
 // OBS, запрещённые категории, автокатегория
 db.live={obsPass:'',rules:'',auto:false,games:'gta5.exe = Grand Theft Auto V\nterraria.exe = Terraria',...db.live};
 async function obs(requestType,requestData){
+  if(!on('obs'))throw new Error('OBS выключен в функциях');
   const WS=require(require.resolve('ws',{paths:[path.dirname(process.env.TMI||require.resolve('tmi.js'))]})),crypto=require('crypto');
   const hash=t=>crypto.createHash('sha256').update(t).digest('base64');
   return new Promise((ok,no)=>{

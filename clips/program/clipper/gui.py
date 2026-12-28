@@ -565,7 +565,8 @@ class App(tk.Tk):
         try:
             sh = self.winfo_screenheight()
             if self.winfo_height() < min(860, sh - 90):
-                self.geometry(f"{min(940, self.winfo_screenwidth() - 40)}x{min(920, sh - 90)}")
+                if not os.environ.get("NAREZKI_VIEW"):
+                    self.geometry(f"{min(940, self.winfo_screenwidth() - 40)}x{min(920, sh - 90)}")
         except Exception:
             pass
 

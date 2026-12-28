@@ -1,4 +1,5 @@
 const {app,BrowserWindow,dialog,screen,shell}=require('electron');
+app.setPath('userData',require('path').join(app.getPath('appData'),'TwitchBot'));
 if(!app.requestSingleInstanceLock())app.quit();
 else{
   let win,clips=null,manual=false,ready=false;
@@ -62,6 +63,10 @@ else{
     win.on('closed',()=>clips?.kill());
     setTimeout(()=>win.loadURL('http://localhost:3000'),500);
     setupUpdates();
+    if(app.isPackaged){
+      const icon=path.join(process.resourcesPath,'icon.ico');win.setIcon(icon);
+      try{shell.writeShortcutLink(path.join(app.getPath('desktop'),'Стрим Студия.lnk'),'create',{target:process.execPath,icon,iconIndex:0});}catch(e){console.log(e.message)}
+    }
   });
   app.on('window-all-closed',()=>app.quit());
 }
