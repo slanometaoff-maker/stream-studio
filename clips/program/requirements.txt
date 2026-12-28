@@ -1,0 +1,6 @@
+yt-dlp
+faster-whisper
+numpy
+Pillow
+imageio-ffmpeg
+opencv-python-headless

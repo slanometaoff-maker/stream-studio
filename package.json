@@ -1,0 +1,47 @@
+{
+  "name": "twitch-bot",
+  "productName": "TwitchBot",
+  "version": "7.0.0",
+  "twitchClientId": "",
+  "main": "main.js",
+  "scripts": {
+    "dist": "electron-builder --win --publish never",
+    "release": "electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "tmi.js": "1.8.5",
+    "electron-updater": "6.3.9"
+  },
+  "devDependencies": {
+    "electron": "33.2.0",
+    "electron-builder": "25.1.8"
+  },
+  "build": {
+    "appId": "local.twitchbot",
+    "files": [
+      "*.js",
+      "public/**",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "createDesktopShortcut": "always",
+      "shortcutName": "Стрим Студия",
+      "artifactName": "StreamStudio-Setup-${version}.${ext}"
+    },
+    "extraResources": [
+      {
+        "from": "clips/dist/NarezkiIzStrima",
+        "to": "narezki"
+      }
+    ],
+    "publish": {
+      "provider": "github",
+      "releaseType": "release"
+    }
+  },
+  "description": "Стрим Студия: нарезки, баллы, настройки стрима, музыка"
+}

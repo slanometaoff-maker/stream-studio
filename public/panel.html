@@ -1,0 +1,546 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Панель бота</title><script>{const Real=EventSource;let one;window.EventSource=function(u){one||=new Real(u);return{addEventListener:(t,f)=>one.addEventListener(t,f),set onmessage(f){one.addEventListener('message',f)}}}}</script><script>{const ttl=location.hostname.includes('ngrok')?30000:900,real=window.fetch,cache={};window.fetch=async(u,o)=>{
+if(o?.method==='POST'){const r=await real(u,o);for(const k in cache)delete cache[k];return r}
+if(u!=='/api'&&!u.startsWith('/stats'))return real(u,o);
+if(!cache[u]||Date.now()-cache[u].t>ttl)cache[u]={t:Date.now(),p:real(u)};return(await cache[u].p).clone()}}</script>
+<style>:root{color-scheme:light dark}body{font:16px system-ui;max-width:720px;margin:24px auto;padding:0 16px}h2{border-bottom:3px solid #9146ff;padding-bottom:4px}label{display:flex;justify-content:space-between;margin:8px 0}input,button{font:inherit;padding:6px}button{cursor:pointer}.r{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}</style>
+<p>Версия <span id="ver"></span> <button id="upd">Проверить обновления</button></p><h2>Подключение</h2><p id="status"></p>
+<div class="r"><button id="tw" style="background:#9146ff;color:#fff;font-size:18px">Войти через Twitch</button></div><p id="twmsg"></p>
+<div class="r" id="idrow"><input id="cid" placeholder="Client ID приложения (один раз)"></div>
+<details><summary>Дополнительно (другой канал или токен вручную)</summary><div class="r"><input id="channel" placeholder="Канал"><input id="botName" placeholder="Ник бота"><input id="token" type="password" placeholder="Токен (пусто = прежний)"><button id="conn">Подключить</button></div></details>
+<h2>Виджеты для OBS</h2><div class="r"><button data-w="music">Скопировать ссылку плеера</button><button data-w="widget">Скопировать ссылку наград</button></div>
+<h2>Музыка</h2><p id="now">Ничего не играет</p><button id="skip">Скипнуть трек</button> <button id="ban">В чёрный список и скипнуть</button>
+<label>Громкость <input id="volume" type="range" max="100"></label>
+<p>Чёрный список: по одному слову из названия или ID видео на строку</p><textarea id="black" rows="4" style="width:100%"></textarea>
+<h2>Баллы и цены</h2><div id="set"></div>
+<h2>Команды</h2><p>Можно несколько слов через запятую. «Громкость» и «Дать баллы» работают только у стримера и в чате не показываются.</p><div id="cmds"></div><h3>Мои команды</h3><p>В ответе: {ник} — кто написал, {user} — названный или случайный человек, {count} — счётчик, {список} — случайное из списка этой команды. То же работает в тексте наград.</p><div id="own"></div><button id="addown">Добавить команду</button><button id="examples">Добавить примеры: шляпа, трусы, кепка</button>
+<h2>Свои награды</h2><div id="list"></div><button id="add">Добавить награду</button>
+<p><button id="save">Сохранить всё</button> <span id="ok"></span></p>
+<h2>Аукцион</h2><div class="r"><select id="gmode"><option value="win">🎡 Колесо: больше ставка, больше сектор</option><option value="out">💀 Колесо на выбывание</option><option value="max">👑 Без колеса: побеждает большая ставка</option></select><span class="time">⏱ <input id="gs" type="number" min="0" placeholder="00"> сек : <input id="gm" type="number" min="0" placeholder="00"> мин : <input id="gh" type="number" min="0" placeholder="00"> ч</span></div>
+<div class="r"><button id="gstart">Старт</button><button id="gend">Завершить сейчас</button><button id="gcancel">Отменить и вернуть баллы</button></div><div id="ginfo"></div>
+<h2>Розыгрыш</h2><p>Зрители пишут ! и твоё слово (например !120). Участие бесплатное, победителя выбирает рулетка.</p>
+<div class="r"><input id="gword" placeholder="Слово, напр. 120"><span class="time">⏱ <input id="rs" type="number" min="0" placeholder="00"> сек : <input id="rm" type="number" min="0" placeholder="00"> мин : <input id="rh" type="number" min="0" placeholder="00"> ч</span><button id="rstart">Начать розыгрыш</button></div>
+<div class="r"><button id="rend">Крутить рулетку сейчас</button><button id="rcancel">Отменить</button><button id="rtest">🎡 Проверить колесо</button></div><div id="rinfo"></div>
+<h2>Прогнозы</h2><div class="r"><input id="ptitle" placeholder="Вопрос: выиграю за 20 минут?"><input id="popts" placeholder="Варианты через запятую" value="Да, Нет"><input id="psec" type="number" placeholder="Секунд на ставки"><button id="pstart">Запустить</button></div><div id="pinfo" class="r"></div>
+<h2>Серии</h2><label>Тема <select id="theme"></select></label><div id="streaks"></div><h3>Серии зрителей</h3><div class="r"><select id="sname"></select><button data-a="1">+1</button><button data-a="-1">−1</button><input id="sval" type="number" placeholder="Число"><button id="sset">Выдать</button><button id="sback">Вернуть серию</button></div><div id="sinfo"></div><h3>Поправки статистики</h3><p>Баллы меняются на вкладке «Баллы зрителей».</p><div class="r"><select id="fname"></select><select id="fkey"></select><input id="fval" type="number" placeholder="Новое значение"><button id="fset">Исправить</button></div>
+<h2>Мои виджеты</h2><p>Картинка, гифка или видео, которые постоянно висят на стриме, пока стоит галочка. Показываются в том же источнике /widget.</p><div id="widgets"></div><button id="addw">Добавить виджет</button>
+<h2>Статистика</h2><div class="r" id="views"><button data-v="top">🏅 Рейтинг</button><button data-v="man">👤 Зритель</button><button data-v="all">📈 Общее</button><button data-v="stream">📺 Стримы</button>
+<select id="kind"><option value="e">С поправками стримера</option><option value="h">Честные</option></select></div><details><summary>🙈 Кого не показывать в статистике</summary><p>Ники через пробел. Ты и модераторы скрыты сами.</p><input id="hide" style="width:100%"></details><div id="view"></div>
+<h2>Модераторы</h2><p>1. Задай пароль (от 8 символов). 2. Нажми «Создать ссылку» и отправь модеру ссылку и пароль. Логин — его ник.</p><div class="r"><input id="mp" type="password" placeholder="Пароль"><button id="mpb">Сохранить пароль</button></div><details><summary>Постоянная ссылка (настроить один раз)</summary><p>Зарегистрируйся на ngrok.com и скопируй оттуда Authtoken и свой бесплатный домен.</p><div class="r"><input id="ngt" type="password" placeholder="Authtoken"><input id="ngd" placeholder="Твой Dev Domain"><button id="ngs">Сохранить</button></div></details><div class="r"><button id="shr">Создать ссылку</button><button id="unshr">Отключить ссылку</button></div><p id="mpm"></p><p><b id="mlink"></b> <button id="mcopy">Копировать</button></p><h3>Кто заходил</h3><div id="mlist"></div><h3>Что разрешено модерам</h3><div id="perms"></div>
+<h2>Эфир</h2><h3>⚡ Без задержки (прямо из OBS)</h3><video id="rt" autoplay playsinline controls muted style="width:100%;background:#000"></video><div class="r"><button id="rtgo">⚡ Смотреть без задержки</button><button id="rtstop">Стоп</button></div><div id="rtown" class="r"><label>Показывать модерам <input id="rtshare" type="checkbox"></label><label>Звук для эфира <select id="rtmic"><option value="">Без звука</option></select></label></div><p id="rtmsg"></p><h3>Twitch: перемотка и чат</h3><div id="player" style="height:420px;background:#000"></div>
+<div class="r"><button id="pp">⏯ Пауза / играть</button><button id="back">⏪ 30 с</button><button id="fwd">30 с ⏩</button><button id="golive">🔴 В эфир</button>🔊 <input id="pvol" type="range" max="100" value="50"></div>
+<input id="seek" type="range" style="width:100%" value="1" max="1"><p id="pmsg"></p>
+<div id="tchat" style="height:480px"></div><p><a id="popout" target="_blank">Открыть чат в отдельном окне</a></p>
+<label>Пароль WebSocket-сервера OBS <input id="obsp" type="password" placeholder="пусто = прежний"></label><div class="r"><button id="stopbtn" style="background:#d93a3a;color:#fff">⛔ Выключить стрим</button></div><p id="stopmsg"></p>
+<dialog id="sure"><h3>Ты точно хочешь офнуть стрим?</h3><div class="r"><button id="yes">Да</button><button id="no">Нет</button></div></dialog>
+<h2>Категории</h2><div id="autobox"><label>Менять категорию по запущенной игре <input id="auto" type="checkbox"></label><p id="autost"></p><p>Игры не из Steam: программа.exe = категория на Twitch</p><textarea id="games" rows="4" style="width:100%"></textarea>
+<p>Запрещённые категории, по строке: Категория | стоп, или сцена Название, или награда Название, или чат Текст</p><textarea id="rules" rows="4" style="width:100%" placeholder="Just Chatting | чат Напоминаю про правила"></textarea><p>Сменить из чата без ответа бота: !cat terraria или !категория terraria (стример и модеры).</p><button id="asave">Сохранить</button></div>
+<h2>OBS</h2><div id="oscenes" class="r"></div><div id="oitems"></div><p id="omsg"></p>
+<div id="orbox"><h3>Действия: соедини событие с действием</h3><p id="oinfo"></p><p>Тяни от кружка события до блока действия. Щёлкни по линии, чтобы убрать связь.</p>
+<div class="r"><button id="nwhen">➕ Событие</button><button id="ndo">➕ Действие</button></div><div id="gwrap"><div id="graph"><svg id="wires"></svg></div></div></div>
+<div class="r"><button id="vcopy">Скопировать ссылку счётчика зрителей для OBS</button> Сейчас зрителей: <b id="vnow">0</b></div>
+<h2>Роли и ачивки</h2><h3>Выдать роль</h3><div class="r"><input id="gname" placeholder="Ник"><select id="grole"></select><input id="gmin" type="number" placeholder="Минут (пусто = навсегда)"><button id="gadd">Выдать</button><button id="gdel">Снять</button></div><h3>Роли и их привилегии</h3><div id="e-roles"></div><h3>Достижения</h3><div id="e-ach"></div>
+<h2>Клавиши и кулдауны</h2><h3>Горячие клавиши (работают и в игре)</h3><p>Пример клавиши: Control+Alt+1 или F9. Название: как источник или сцена в OBS.</p><div id="e-keys"></div><p id="kerr"></p><h3>Кулдауны команд для каждого зрителя</h3><p>Команда (например !заказ) и секунды. Кулдаун наград задаётся в самой награде, общий для всех.</p><div id="e-cd"></div>
+<h2>Игры</h2><p>Только на баллы канала. Команды: !21, !ракетка, !монетка, !слоты, !игры.</p><label>Игры включены <input type="checkbox" id="fon"></label>
+<label>Шансы <select id="fpre"><option value="100">Равные (возврат 100%)</option><option value="95">Обычные (95%)</option><option value="80">Строгие (80%)</option><option value="">Свои</option></select></label>
+<label>Возврат игроку, % (10–100) <input id="frtp" type="number"></label><label>Максимальная ставка <input id="fmax" type="number"></label>
+<h2>Чат</h2><div id="chat" style="height:360px;overflow:auto"></div><div class="r"><input id="msg" placeholder="Сообщение или команда" style="flex:1"><button id="sendmsg">Отправить</button></div>
+<h2>Баллы зрителей</h2><div class="r"><button id="clean">Убрать тех, кого нет в чате</button></div><p id="cleanmsg"></p><div class="r"><input id="who" placeholder="Ник"><input id="n" type="number" placeholder="Сколько (минус = снять)"><button id="give">Изменить баллы</button></div><div id="users" class="box"></div>
+<h2>История</h2><div id="hist" class="box"></div>
+<style>.box{max-height:220px;overflow:auto}</style>
+<script>
+const $=id=>document.getElementById(id),post=d=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)});
+const names={per:'Баллов за просмотр',minutes:'Раз во сколько минут',bonus:'Размер бонуса',bonusMinutes:'Бонус раз в минут',streak:'Бонус за серию (умножается на серию)',streakMinutes:'Серия выдаётся через минут',restart:'Перезапуск стрима до (минут) не рвёт серию',songPrice:'Цена заказа музыки'};
+function picker(target,k){const b=document.createElement('button');b.textContent=k==='image'?'Выбрать картинку или видео':'Выбрать звук';
+b.onclick=()=>{const f=document.createElement('input');f.type='file';f.accept=k==='image'?'.png,.jpg,.jpeg,.gif,.webp,.mp4,.webm':'.mp3,.wav,.ogg,.m4a';
+f.onchange=async()=>{const file=f.files[0];if(!file)return;$('ok').textContent='Загружаю…';
+const res=await fetch('/upload?ext='+file.name.split('.').pop().toLowerCase(),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});
+const t=await res.text();if(!res.ok){$('ok').textContent=t;return}target.value=t;$('save').click()};f.click()};return b}
+function listRow(l={}){const d=document.createElement('div');d.className='r';const n=document.createElement('input');n.placeholder='Название, напр. шляпа';n.value=l.name||'';const t=document.createElement('textarea');t.rows=4;t.style.flex=1;t.value=l.items||'';
+const x=document.createElement('button');x.textContent='🗑';x.onclick=()=>{d.remove();$('save').click()};d.append(n,t,x);$('lists').append(d)}
+function ownRow(o={}){const d=document.createElement('div');d.className='r';for(const [k,p] of [['name','!команда'],['reply','Ответ бота']]){const i=document.createElement('input');i.placeholder=p;i.value=o[k]||'';d.append(i)}
+const s=document.createElement('select');const E={text:['Обычный ответ','Привет, {ник}!'],count:['Счётчик','Уже {count} раз'],user:['Случайный человек','Сегодня с нами {user}'],list:['Выбор из списка','{user} носит: {список}'],both:['Счётчик и человек','{user} обнят. Всего объятий: {count}']};
+for(const k in E)s.add(new Option(E[k][0],k));s.value=o.type||'text';s.onchange=()=>{const r=d.querySelectorAll('input')[1];if(!r.value||Object.values(E).some(x=>x[1]===r.value))r.value=E[s.value][1]};d.prepend(s)
+const x=document.createElement('button');x.textContent='🗑';x.onclick=()=>{d.remove();$('save').click()};const t=document.createElement('textarea');t.rows=4;t.style.width='100%';t.placeholder='Свой список этой команды: вариант на строку, редкость через | (меньше = реже)';t.value=o.list||'';d.append(x,t);$('own').append(d)}
+function widgetRow(w={}){const d=document.createElement('div');d.className='r';
+const inp=(k,type,v)=>{const i=document.createElement('input');i.dataset.k=k;i.type=type;i.value=v||'';d.append(i);return i};
+const btn=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;d.append(b)};
+const on=inp('on','checkbox','on');on.checked=w.on!==false;on.title='Показывать на стриме';
+inp('name','text',w.name).placeholder='Название';const img=inp('image','text',w.image);img.placeholder='Файл или ссылка';d.append(picker(img,'image'));
+inp('vol','text',w.vol).placeholder='Звук видео % (пусто = без звука)';
+for(const k of ['x','y','w','duration'])inp(k,'number',w[k]).hidden=true;
+btn('Настроить на экране',()=>edit(d));btn('⏹',()=>post({drop2:{name:d.querySelector('[data-k=name]').value.trim(),image:img.value.trim()}}));btn('🗑',()=>{d.remove();$('save').click()});$('widgets').append(d)}
+function row(r={}){const d=document.createElement('div');d.className='r';
+for(const [k,p] of [['name','Название'],['price','Цена'],['text','Текст'],['image','Ссылка на картинку'],['sound','Ссылка на звук'],['x',''],['y',''],['w',''],['duration',''],['cd','Кулдаун, сек'],['vol','Громкость % (пусто = 100)']]){const i=document.createElement('input');i.dataset.k=k;i.placeholder=p;i.value=r[k]||'';if(['price','x','y','w','duration','cd'].includes(k))i.type='number';if(!p)i.hidden=true;d.append(i);if(k==='image'||k==='sound')d.append(picker(i,k))}
+const x=document.createElement('button');x.textContent='Удалить';x.onclick=()=>d.remove();x.addEventListener('click',()=>$('save').click());const test=document.createElement('button');test.textContent='Проверить в OBS';
+test.onclick=async()=>{const reward=Object.fromEntries([...d.querySelectorAll('input')].map(i=>[i.dataset.k,i.value]));$('ok').textContent=await(await post({test:reward})).text()};const ed=document.createElement('button');ed.textContent='Настроить на экране';ed.onclick=()=>edit(d);const halt=document.createElement('button');halt.textContent='⏹';halt.title='Остановить эту награду';halt.onclick=()=>{const v=k=>d.querySelector('[data-k='+k+']').value.trim();post({drop2:{name:v('name'),image:v('image')}})};d.append(ed,test,halt,x);$('list').append(d)}
+fetch('/api').then(r=>r.json()).then(d=>{for(const k in names){const l=document.createElement('label');l.textContent=names[k];const i=document.createElement('input');i.type='number';i.id=k;i.value=d.settings[k];l.append(i);$('set').append(l)}d.rewards.forEach(row);$('ver').textContent=d.version;document.title='Twitch Bot '+d.version;const tag=document.createElement('b');tag.textContent='v'+d.version;document.querySelector('nav')?.append(tag);
+for(const [k,t] of Object.entries({help:'Список команд',bet:'Ставка на аукционе',predict:'Прогноз',points:'Мои баллы',bonus:'Бонус',rewards:'Список наград',buy:'Купить награду',order:'Заказ музыки',song:'Что играет',queue:'Очередь',skip:'Скип',volume:'Громкость',give:'Дать баллы'})){const l=document.createElement('label');l.textContent=t;const i=document.createElement('input');i.dataset.c=k;i.value=d.commands[k];l.append(i);const on=document.createElement('input');on.type='checkbox';on.dataset.off=k;on.checked=!d.off[k];on.title='Включена';l.prepend(on);$('cmds').append(l)}
+d.own.forEach(ownRow);d.widgets.forEach(widgetRow);$('black').value=d.black.join('\n');$('channel').value=d.channel;$('botName').value=d.botName});
+function list(id,a){$(id).replaceChildren(...a.map(t=>{const e=document.createElement('div');e.textContent=t;return e}))}
+async function refresh(){const d=await(await fetch('/api')).json();$('status').textContent=d.status;
+const box=$('chat'),low=box.scrollHeight-box.scrollTop-box.clientHeight<40;list('chat',d.chat.map(m=>m.who+': '+m.text));if(low)box.scrollTop=box.scrollHeight;
+list('users',d.users.map(([n,p])=>n+': '+p));list('hist',d.history.map(h=>new Date(h.time).toLocaleString('ru')+'  '+h.text));extras(d)}
+refresh();setInterval(refresh,1500);
+$('sendmsg').onclick=async()=>{const t=$('msg').value;$('msg').value='';await post({chat:t});refresh()};
+$('msg').onkeydown=e=>{if(e.key==='Enter')$('sendmsg').click()};
+$('upd').onclick=()=>post({update:true});
+$('conn').onclick=async()=>{await post({cfg:{channel:$('channel').value,botName:$('botName').value,token:$('token').value}});$('token').value=''};
+$('give').onclick=async()=>{await post({give:{name:$('who').value,n:+$('n').value}});refresh()};
+$('ban').onclick=async()=>{await post({ban:true});const d=await(await fetch('/api')).json();$('black').value=d.black.join('\n')};
+document.querySelectorAll('[data-w]').forEach(b=>b.onclick=()=>{navigator.clipboard.writeText('http://localhost:3000/'+b.dataset.w);b.textContent='Скопировано'});
+$('add').onclick=()=>row();$('skip').onclick=()=>post({skip:true});
+$('volume').onchange=e=>post({settings:{volume:e.target.value}});
+$('save').onclick=async()=>{if(!$('cmds').children.length){$('ok').textContent='Окно ещё не загрузилось, не сохраняю';return}const settings={};for(const k in names)settings[k]=$(k).value;
+const rewards=[...$('list').children].map(d=>Object.fromEntries([...d.querySelectorAll('input')].map(i=>[i.dataset.k,i.type==='number'?Math.max(0,+i.value):i.value.trim()]))).filter(r=>r.name);
+const res=await post({settings,rewards,widgets:[...$('widgets').children].map(d=>Object.fromEntries([...d.querySelectorAll('input')].map(i=>[i.dataset.k,i.type==='checkbox'?i.checked:i.type==='number'?+i.value:i.value.trim()]))),off:Object.fromEntries([...document.querySelectorAll('[data-off]')].map(i=>[i.dataset.off,!i.checked])),own:[...$('own').children].map(d=>{const [n,r]=d.querySelectorAll('input');return{name:n.value.trim(),reply:r.value.trim(),type:d.querySelector('select').value,list:d.querySelector('textarea').value}}),commands:Object.fromEntries([...document.querySelectorAll('[data-c]')].map(i=>[i.dataset.c,i.value])),black:$('black').value.split('\n')});$('ok').textContent=res.ok?'Сохранено':'Не сохранилось'};
+new EventSource('/events').onmessage=e=>{const d=JSON.parse(e.data);if(d.type!=='state')return;$('volume').value=d.volume;$('now').textContent=d.current?d.current.title+' ('+d.current.by+'), в очереди: '+d.queue.length:'Ничего не играет'};
+</script>
+<style>
+body{max-width:780px;padding-bottom:80px}nav{position:sticky;top:0;display:flex;flex-wrap:wrap;gap:4px;padding:8px 0;background:Canvas}
+nav button,button{border:1px solid #9146ff;border-radius:6px;background:transparent;color:inherit}nav button.on,#save{background:#9146ff;color:#fff}
+input,textarea{border:1px solid #8886;border-radius:6px}footer{position:fixed;bottom:0;left:0;right:0;padding:10px;text-align:center;background:Canvas;border-top:1px solid #8886}
+</style>
+<script>{
+const nav=document.createElement('nav'),foot=document.createElement('footer');foot.append($('save'),' ',$('ok'));
+const heads=[...document.querySelectorAll('h2')];heads[0].before(nav);
+const tabs=heads.map(h=>{const s=document.createElement('section'),b=document.createElement('button');h.before(s);let e=h;
+while(e&&(e===h||!['H2','SCRIPT','STYLE'].includes(e.tagName))){const n=e.nextElementSibling;s.append(e);e=n}
+b.textContent=h.textContent;nav.append(b);b.onclick=()=>tabs.forEach(([x,y])=>{x.hidden=x!==s;y.classList.toggle('on',y===b)});return[s,b]});
+tabs[0][1].click();document.body.append(foot);
+document.addEventListener('change',e=>{if(e.target.closest('#set,#cmds,#list,#black'))$('save').click()});
+}</script>
+<style>dialog{width:min(720px,92vw);border:1px solid #9146ff;border-radius:8px}#stage{position:relative;background:repeating-conic-gradient(#333 0 25%,#444 0 50%) 0/32px 32px;overflow:hidden;width:100%}
+#obj{position:absolute;cursor:move;outline:2px dashed #9146ff;touch-action:none}#obj>img,#obj>video{width:100%;display:block;pointer-events:none}#grip{position:absolute;right:0;bottom:0;width:18px;height:18px;background:#9146ff;cursor:nwse-resize}
+#tl{position:relative;height:44px;border:1px solid #8886;margin-top:6px;touch-action:none;cursor:ew-resize}#clip{height:100%;background:#9146ff;border-right:8px solid #fff;box-sizing:border-box;color:#fff;line-height:44px;padding-left:8px;white-space:nowrap}</style>
+<dialog id="ed"><div class="r"><label>Экран <select id="res"><option>1920x1080</option><option>2560x1440</option><option>1280x720</option><option>1080x1920</option></select></label></div>
+<div id="stage"><div id="obj"></div></div><p>Лента: тяни край, чтобы задать длительность (до 30 секунд)</p><div id="tl"><div id="clip"></div></div>
+<div class="r"><button id="auto">Длительность авто</button><button id="etest">Проверить в OBS</button><button id="close">Готово</button></div></dialog>
+<script>{
+let row,pos,len,lastRes=fetch('/api').then(r=>r.json()).then(d=>{$('res').value=d.settings.screenW+'x'+d.settings.screenH});
+const f=k=>row.querySelector('[data-k='+k+']'),obj=$('obj'),stage=$('stage');
+function paint(){const [w,h]=$('res').value.split('x').map(Number);stage.style.aspectRatio=w+'/'+h;stage.style.maxWidth=(55*w/h)+'vh';
+Object.assign(obj.style,{left:pos.x+'%',top:pos.y+'%',width:pos.w+'%'});
+$('clip').style.width=(len?len/30*100:100)+'%';$('clip').textContent=len?len+' сек':'Авто: по видео или звуку'}
+function apply(){for(const k of ['x','y','w'])f(k).value=Math.round(pos[k]*10)/10;f('duration').value=len||'';$('save').click()}
+function drag(el,move){el.onpointerdown=e=>{e.preventDefault();e.stopPropagation();el.setPointerCapture(e.pointerId);const from={...pos,cx:e.clientX,cy:e.clientY};move(e,from);
+el.onpointermove=ev=>move(ev,from);el.onpointerup=()=>{el.onpointermove=null;apply()}}}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+drag(obj,(e,s)=>{const r=stage.getBoundingClientRect();pos.x=clamp(s.x+(e.clientX-s.cx)/r.width*100,0,Math.max(0,100-pos.w));
+pos.y=clamp(s.y+(e.clientY-s.cy)/r.height*100,0,Math.max(0,100-obj.offsetHeight/r.height*100));paint()});
+const grip=document.createElement('div');grip.id='grip';
+drag(grip,(e,s)=>{pos.w=clamp(s.w+(e.clientX-s.cx)/stage.clientWidth*100,5,100-pos.x);paint()});
+drag($('tl'),e=>{const r=$('tl').getBoundingClientRect();len=Math.round(clamp((e.clientX-r.left)/r.width*30,1,30)*10)/10;paint()});
+window.edit=d=>{row=d;const src=f('image').value;pos=+f('w').value?{x:+f('x').value,y:+f('y').value,w:+f('w').value}:{x:37.5,y:25,w:25};len=+f('duration').value;
+obj.textContent='';obj.hidden=!src;if(src){const v=/\.(mp4|webm)$/i.test(src),m=document.createElement(v?'video':'img');if(v){m.muted=m.loop=m.autoplay=true}m.onerror=()=>alert('Этот файл не открывается. Выбери картинку, GIF, MP4 или WEBM.');m.src=src;obj.append(m,grip)}
+$('ed').showModal();paint()};
+$('res').onchange=()=>{const [screenW,screenH]=$('res').value.split('x');post({settings:{screenW,screenH}});paint()};
+$('auto').onclick=()=>{len=0;paint();apply()};$('close').onclick=()=>{apply();$('ed').close()};
+$('etest').onclick=async()=>{apply();const reward=Object.fromEntries([...row.querySelectorAll('input')].map(i=>[i.dataset.k,i.value]));$('etest').textContent=await(await post({test:reward})).text()};
+}</script>
+<script>
+const btn=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=async()=>{await f();refresh()};return b};
+function extras(d){
+[...$('hist').children].forEach((el,i)=>{const h=d.history[i];if(h.cost&&!h.done)el.append(' ',btn('Вернуть баллы',()=>post({refund:h.id})))});
+const p=d.pred,box=$('pinfo');box.textContent=p?p.title+' — победил: ':'';if(p)box.append(...p.options.map((o,i)=>btn(o,()=>post({pred:{win:i}}))),btn('Отменить',()=>post({pred:{win:-1}})))}
+$('gstart').onclick=()=>post({game:{start:'auction',mode:$('gmode').value,seconds:secs('g')}});
+$('gend').onclick=()=>post({game:{stop:'end'}});$('gcancel').onclick=()=>post({game:{stop:'cancel'}});
+$('pstart').onclick=()=>post({pred:{start:true,title:$('ptitle').value,options:$('popts').value,seconds:$('psec').value}});
+const themes={'Фиолетовая':['#9146ff','#121212','#eee'],'Белая':['#7b3fe4','#fff','#111'],'Синяя':['#2b7fff','#0b1526','#e8f0ff'],'Зелёная':['#1f9d55','#0d1a12','#e6f5ea'],'Красная':['#d93a3a','#1a0d0d','#fbeaea'],'Розовая':['#e0489a','#fff0f7','#3a1027']};
+const skin=document.createElement('style');document.head.append(skin);
+function theme(n){const [a,bg,fg]=themes[n]||themes['Фиолетовая'];localStorage.theme=n;
+skin.textContent=`body,nav,footer,dialog{background:${bg}!important;color:${fg}!important}input,select,textarea{background:${bg};color:${fg}}h2{border-color:${a}!important}button{border-color:${a}!important}nav button.on,#save,#clip,#grip{background:${a}!important;color:#fff}`}
+for(const n in themes)$('theme').add(new Option(n));theme(localStorage.theme||'Фиолетовая');$('theme').value=localStorage.theme;$('theme').onchange=e=>theme(e.target.value);
+for(const k of ['streak','streakMinutes','restart'])setTimeout(()=>$('streaks').append($(k).parentElement),1000);
+</script><style>#wheel{width:300px;height:300px;border-radius:50%;margin:12px auto;transition:transform 4s cubic-bezier(.1,.7,.1,1)}#arrow{text-align:center;font-size:28px}#names{text-align:center;font-size:18px}.gone{opacity:.3;text-decoration:line-through}</style>
+<dialog id="spin"><h2 id="win">Крутим…</h2><div id="arrow">▼</div><div id="wheel"></div><div id="names"></div><button id="spinclose">Закрыть</button></dialog>
+<dialog id="cfg"><h3>Настройки</h3><button id="cfgclose">Готово</button></dialog>
+<script>{
+const gear=document.createElement('button');gear.textContent='⚙ Настройки';gear.onclick=()=>$('cfg').showModal();document.querySelector('nav').prepend(gear);
+$('cfgclose').before($('theme').parentElement);$('cfgclose').onclick=()=>$('cfg').close();$('spinclose').onclick=()=>$('spin').close();
+$('rstart').onclick=()=>post({game:{start:'raffle',word:$('gword').value,seconds:secs('r')}});
+$('rend').onclick=()=>post({game:{stop:'end'}});$('rcancel').onclick=()=>post({game:{stop:'cancel'}});
+const wait=s=>new Promise(r=>setTimeout(r,s*1000));let turn=0;
+async function roulette(d){
+const w=$('wheel'),sum=d.weights.reduce((a,b)=>a+b,0);let at=0;
+const sec=d.weights.map(v=>{const from=at;at+=v/sum*360;return[from,at]});
+const col=i=>`hsl(${(i*137+(+localStorage.hue||0))%360} 75% 55%)`;
+$('win').textContent='🎡 Крутим…';w.style.background='conic-gradient('+sec.map(([a,b],i)=>`${col(i)} ${a}deg ${b}deg`).join(',')+')';
+const mid=$('mid'),c=localStorage.center||'🐱';mid.textContent='';if(c==='own'&&localStorage.gif){const i=new Image();i.src=localStorage.gif;mid.append(i)}else mid.textContent=c==='own'?'🐱':c;
+const els=d.names.map((x,i)=>{const e=document.createElement('div');e.textContent=`● ${x} · 🪙${d.weights[i]}`;e.style.color=col(i);return e});$('names').replaceChildren(...els);
+if(!$('spin').open)$('spin').showModal();
+if(d.out.length)for(const x of d.out){turn+=720;w.style.transitionDuration='1.8s';w.style.transform=`rotate(${turn}deg)`;await wait(2);els[d.names.indexOf(x)].className='gone'}
+else{const [a,b]=sec[d.names.indexOf(d.winner)];turn=Math.ceil(turn/360)*360+2160-(a+b)/2;w.style.transitionDuration='4s';w.style.transform=`rotate(${turn}deg)`;await wait(4.2)}
+$('win').textContent='🏆🎉 '+d.winner+' 🎉'}
+const secs=p=>(+$(p+'s').value||0)+60*(+$(p+'m').value||0)+3600*(+$(p+'h').value||0);
+const left=g=>{const t=Math.max(0,Math.ceil((g.ends-Date.now())/1000)),z=v=>String(v).padStart(2,'0');return `⏳ ${z(t/3600|0)} ч ${z(t/60%60|0)} мин ${z(t%60)} сек`};
+function show(id,g){const box=$(id);box.textContent='';const add=(t,c)=>{const e=document.createElement('div');e.textContent=t;if(c)e.className=c;box.append(e)};
+if(!g)return add('💤 Сейчас ничего не идёт');add(left(g),'big');
+if(g.type==='raffle')return add('👥 Участников: '+Object.keys(g.lots).length+' '+Object.keys(g.lots).join(', '));
+const lots=Object.entries(g.lots).sort((a,b)=>b[1]-a[1]),sum=lots.reduce((s,x)=>s+x[1],0);
+lots.forEach(([k,v],i)=>add(`${['🥇','🥈','🥉'][i]||'🎮'} ${k.slice(1)} — 🪙 ${v} баллов · шанс ${g.mode==='max'?(i?0:100):Math.round(v/sum*100)}%`));if(!lots.length)add('🎮 Ставок пока нет')}
+new EventSource('/events').addEventListener('message',e=>{const d=JSON.parse(e.data);
+if(d.type==='wheel')roulette(d);
+if(d.type==='game'){show('ginfo',d.game?.type==='auction'?d.game:null);show('rinfo',d.game?.type==='raffle'?d.game:null)}});
+}</script>
+<style>body{max-width:none!important;margin:0!important;padding:52px 8px 60px 190px!important;height:100vh;box-sizing:border-box;overflow:hidden}
+nav{position:fixed!important;left:0;top:0;bottom:56px;width:180px;flex-direction:column;flex-wrap:nowrap!important;overflow:auto;padding:8px!important;border-right:1px solid #8886}
+nav button{text-align:left;border-color:transparent!important;padding:9px 12px}
+#top{position:fixed;left:190px;right:8px;top:8px;display:flex;gap:6px}#top .gear{margin-left:auto}#top{flex-wrap:wrap}#top b{align-self:center;margin-right:12px}
+#home{display:none;position:fixed;inset:0;flex-direction:column;align-items:center;justify-content:center;gap:24px;z-index:5}
+#cards{display:grid;grid-template-columns:repeat(2,240px);gap:14px}#cards button{font-size:22px;padding:36px 12px}
+body[data-view=home] #home{display:flex}body:not([data-view=panel]) nav,body:not([data-view=panel]) footer,body:not([data-view=panel]) #grid,body:not([data-view=panel]) #top button[data-n]{display:none!important}
+body[data-view=clips] #top .gear{display:none}body[data-view=panel] #top .gear{display:none}nav button[hidden]{display:none}#top button.on{background:#8884}
+#grid{display:grid;gap:8px;height:100%;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(0,1fr)}#grid[data-n="1"]{grid-template-columns:1fr}
+.pane{border:1px solid #8886;border-radius:10px;padding:0 12px;overflow:auto;min-width:0}.pane.act{border:2px solid #9146ff}.pane h2{font-size:18px}
+.pane input{min-width:0;max-width:100%}.pane label{gap:8px}</style>
+<script>{
+const nav=document.querySelector('nav'),gear=[...nav.children].find(b=>b.textContent.includes('⚙'));
+const all=[...document.querySelectorAll('section')],name=s=>s.querySelector('h2').textContent;
+const order=['Чат','Музыка','Аукцион','Розыгрыш','Прогнозы','Свои награды','Мои виджеты','Статистика','Баллы зрителей','История','Команды','Баллы и цены','Серии','Виджеты для OBS','Модераторы','Роли и ачивки','Клавиши и кулдауны','Игры','Эфир','OBS','Категории','Подключение'];
+all.sort((a,b)=>order.indexOf(name(a))-order.indexOf(name(b)));
+const top=document.createElement('div'),grid=document.createElement('div');top.id='top';grid.id='grid';nav.textContent='';document.body.append(top,grid);
+let saved={};try{saved=JSON.parse(localStorage.layout||'{}')}catch{}
+const cats={
+'Баллы':{n:4,s:['Баллы и цены','Свои награды','Баллы зрителей','История'],l:['Баллы и цены','Команды','Свои награды','Баллы зрителей','Аукцион','Розыгрыш','Прогнозы','Игры','Серии','Роли и ачивки','Статистика','История']},
+'Настройки стрима':{n:4,s:['Чат','Подключение','Виджеты для OBS','OBS'],l:['Подключение','Чат','Виджеты для OBS','Мои виджеты','Эфир','OBS','Категории','Клавиши и кулдауны','Модераторы']},
+'Музыка':{n:2,s:['Музыка','Чат'],l:['Музыка','Чат','Виджеты для OBS']}};
+let cat=cats[saved.cat]?saved.cat:'Баллы';saved=saved.cats||{};
+let n,slots,act=0;const load=()=>{({n,slots}={n:cats[cat].n,slots:[...cats[cat].s],...saved[cat]});act=0;};load();
+function draw(){saved[cat]={n,slots};localStorage.layout=JSON.stringify({cat,cats:saved});
+for(const b of nav.children)if(b.dataset.s)b.hidden=!cats[cat].l.includes(b.dataset.s);
+for(const b of top.children)if(b.dataset.cat)b.classList.toggle('on',b.dataset.cat===cat);act=Math.min(act,n-1);grid.dataset.n=n;document.body.append(...all);all.forEach(s=>s.hidden=true);grid.textContent='';
+for(let i=0;i<n;i++){const p=document.createElement('div');p.className='pane'+(i===act&&n>1?' act':'');const s=all.find(s=>name(s)===slots[i]);if(s){s.hidden=false;p.append(s)}
+p.onpointerdown=()=>{act=i;[...grid.children].forEach((x,k)=>x.classList.toggle('act',k===i&&n>1))};grid.append(p)}
+[...top.children].forEach(b=>{if(b.dataset.n)b.classList.toggle('on',+b.dataset.n===n)})}
+for(const [k,t] of [[1,'1 экран'],[2,'2 экрана'],[4,'4 экрана']]){const b=document.createElement('button');b.dataset.n=k;b.textContent=t;b.onclick=()=>{n=k;draw()};top.append(b)}
+const home=document.createElement('div');home.id='home';home.innerHTML='<h1>Стрим Студия</h1><div id="cards"></div>';document.body.append(home);
+const back=document.createElement('button'),title=document.createElement('b');back.textContent='← Меню';
+const send=v=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clipsView:v})}).then(r=>r.text());
+const go=async t=>{if(t==='Нарезки'){const r=await send(true);if(r!=='ok')return alert(r)}
+document.body.dataset.view=t?(cats[t]?'panel':'clips'):'home';title.textContent=t||'';
+if(cats[t]){cat=t;load();draw()}if(!t){send(false);home.append(gear)}else top.append(gear)};
+back.onclick=()=>go('');top.prepend(back,title);
+for(const [t,i] of [['Нарезки','✂️'],['Баллы','💰'],['Настройки стрима','🎬'],['Музыка','🎵']]){const b=document.createElement('button');b.textContent=i+' '+t;b.onclick=()=>go(t);home.querySelector('#cards').append(b)}
+gear.className='gear';top.append(gear);
+for(const s of all){const b=document.createElement('button');b.dataset.s=name(s);b.textContent=({'Чат':'💬','Музыка':'🎵','Аукцион':'🔨','Розыгрыш':'🎁','Прогнозы':'🔮','Свои награды':'🏆','Мои виджеты':'🖼️','Баллы зрителей':'🪙','Статистика':'📊','История':'📜','Команды':'⌨️','Баллы и цены':'💰','Серии':'🔥','Виджеты для OBS':'🧩','Подключение':'🔌','Модераторы':'🛡️','Эфир':'🔴','Игры':'🎲','Роли и ачивки':'🎖','Клавиши и кулдауны':'⌨️','OBS':'🎬','Категории':'🎮'}[name(s)]||'')+' '+name(s);b.onclick=()=>{const t=name(s),old=slots.indexOf(t);if(old>=0)slots[old]=slots[act];slots[act]=t;draw()};nav.append(b)}
+draw();go('');window.moveTo(0,0);window.resizeTo(screen.availWidth,screen.availHeight);
+}</script>
+<style>nav{box-sizing:border-box}.pane>section:not([hidden]):has(#chat){height:100%;display:flex;flex-direction:column}#chat{flex:1;min-height:40px;height:auto!important}</style>
+<script>$('cfgclose').before($('ver').parentElement);</script>
+<style>.time input{width:64px}.big{font-size:28px;font-weight:700}#box3{position:relative}#mid{position:absolute;inset:0;margin:auto;width:110px;height:110px;border-radius:50%;background:#fff;overflow:hidden;display:grid;place-items:center;font-size:64px;animation:dance .8s infinite alternate}#mid img{width:100%;height:100%;object-fit:cover}@keyframes dance{from{transform:rotate(-12deg)}to{transform:rotate(12deg) scale(1.08)}}</style>
+<script>{
+const box=document.createElement('div');box.id='box3';$('wheel').before(box);box.append($('wheel'));box.insertAdjacentHTML('beforeend','<div id="mid"></div>');
+const C={bg:['Задний фон','#121212'],fg:['Текст','#eeeeee'],accent:['Кнопки и рамки','#9146ff'],panel:['Фон окошек','#1c1c24']};
+let my={};try{my=JSON.parse(localStorage.custom||'{}')}catch{}
+const css=document.createElement('style');document.head.append(css);
+function paint(){if(localStorage.theme!=='Своя')return css.textContent='';const v=k=>my[k]||C[k][1];
+css.textContent=`body{background:${v('bg')} ${my.image?`url(${my.image}) center/cover`:''}!important;color:${v('fg')}!important}nav,footer,dialog{background:${v('bg')}!important;color:${v('fg')}!important}.pane{background:${v('panel')}d9}input,select,textarea{background:${v('panel')};color:${v('fg')}}button,h2,.pane.act{border-color:${v('accent')}!important}#save,#clip,#grip{background:${v('accent')}!important}`}
+const add=(label,el)=>{const l=document.createElement('label');l.textContent=label;l.append(el);$('cfgclose').before(l);return el};
+const input=(type,value)=>{const i=document.createElement('input');i.type=type;if(value)i.value=value;return i};
+$('theme').add(new Option('Своя'));if(localStorage.theme==='Своя')$('theme').value='Своя';
+const keep=()=>{localStorage.custom=JSON.stringify(my);localStorage.theme=$('theme').value='Своя';paint()};
+for(const k in C){const i=add('🎨 '+C[k][0],input('color',my[k]||C[k][1]));i.oninput=()=>{my[k]=i.value;keep()}}
+const upload=async(file,done)=>{if(!file)return;const r=await fetch('/upload?ext='+file.name.split('.').pop().toLowerCase(),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:file});const t=await r.text();r.ok?done(t):alert(t)};
+const pic=(label,done)=>{const i=add(label,input('file'));i.accept='.png,.jpg,.jpeg,.gif,.webp';i.onchange=()=>upload(i.files[0],done)};
+pic('🖼 Фон: картинка или гифка',u=>{my.image=u;keep()});
+const no=document.createElement('button');no.textContent='Убрать';no.onclick=()=>{delete my.image;keep()};add('Картинка фона',no);
+const sel=add('🎡 Центр колеса',document.createElement('select'));for(const [v,t] of [['🐱','🐱 Котик'],['😹','😹 Ржущий кот'],['🙀','🙀 Кот в шоке'],['🐸','🐸 Лягуха'],['🗿','🗿 Моаи'],['💀','💀 Череп'],['🤡','🤡 Клоун'],['own','Своя гифка']])sel.add(new Option(t,v));sel.value=localStorage.center||'🐱';sel.onchange=()=>localStorage.center=sel.value;
+pic('😺 Своя гифка в центр колеса',u=>{localStorage.gif=u;localStorage.center=sel.value='own'});
+const hue=add('🌈 Цвета колеса',input('range'));hue.max=360;hue.value=localStorage.hue||0;hue.oninput=()=>localStorage.hue=hue.value;
+$('theme').addEventListener('change',paint);paint();
+}</script>
+<script>{
+$('addown').onclick=()=>ownRow();$('own').onchange=()=>$('save').click();$('rtest').onclick=()=>post({spin:true});
+for(const el of [...$('cfg').querySelectorAll('label')])if(/🎡|😺|🌈/.test(el.textContent))$('rinfo').before(el);
+let my={};const a=document.createElement('input');a.type='range';a.min=0;a.max=100;a.value=localStorage.alpha||85;
+const l=document.createElement('label');l.textContent='💧 Непрозрачность окошек и меню (своя тема)';l.append(a);$('cfgclose').before(l);
+const css=document.createElement('style');document.head.append(css);
+function paint(){if(localStorage.theme!=='Своя')return css.textContent='';try{my=JSON.parse(localStorage.custom||'{}')}catch{}
+const x=Math.round(a.value*2.55).toString(16).padStart(2,'0');
+css.textContent=`.pane{background:${my.panel||'#1c1c24'}${x}!important}nav,footer{background:${my.bg||'#121212'}${x}!important}input:not([type=range]),select,textarea{background:${my.panel||'#1c1c24'}${x}!important}`}
+a.oninput=()=>{localStorage.alpha=a.value;localStorage.theme=$('theme').value='Своя';$('theme').dispatchEvent(new Event('change'))};
+$('cfg').addEventListener('input',paint);$('theme').addEventListener('change',paint);paint();
+}</script>
+<script>$('addw').onclick=()=>widgetRow();$('widgets').onchange=()=>$('save').click();</script>
+<style>.bar{display:grid;grid-template-columns:130px 1fr 70px;gap:8px;align-items:center;margin:4px 0;cursor:pointer}.bar i{display:block;height:16px;border-radius:8px;background:#9146ff}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(125px,1fr));gap:6px}.cards div{border:1px solid #8886;border-radius:8px;padding:6px}.cards b{display:block;font-size:22px}
+table{width:100%;border-collapse:collapse}td,th{border-bottom:1px solid #8886;padding:4px;text-align:left;font-size:14px}.cols{display:flex;align-items:flex-end;gap:4px;height:140px}.cols div{flex:1;background:#9146ff;border-radius:4px 4px 0 0;min-height:2px}</style>
+<script>{
+const F={points:'Баллы',streak:'Серия',msg:'Сообщения',rep:'Ответы',ch:'Символы',cmd:'Команды',rew:'Награды',au:'Аукционы',auSpent:'Потрачено в ауках',auWin:'Победные ставки',pred:'Прогнозы',predWin:'Угадано',raf:'Розыгрыши',rafWin:'Побед в розыгрышах',song:'Треки',skip:'Скипы'};
+const T={'Все события':/./,'🔨 Аукционы':/Аукцион|победила|проиграла/,'🏆 Покупки':/^Награда/,'💰 Бонусы':/^Бонус/,'🎵 Музыка':/^(Трек|Скип)/,'🔮 Прогнозы':/^Прогноз/,'🎁 Розыгрыши':/^Розыгрыш/,'🔥 Серии':/^Серия/,'🛠 Правки стримера':/^Стример/};
+let all=[],view='top',who='',key='points',type='Все события',page=0;
+const el=(t,x,c)=>{const e=document.createElement(t);if(x!==undefined)e.textContent=x;if(c)e.className=c;return e};
+const sel=(list,val,on)=>{const s=el('select');for(const [v,t] of list)s.add(new Option(t,v));s.value=val;s.onchange=()=>{s.blur();on(s.value)};return s};
+const val=(u,k)=>u[$('kind').value][k];
+function bars(rows,click){const max=Math.max(1,...rows.map(r=>r[1]));return rows.map(([n,v])=>{const d=el('div',undefined,'bar'),i=el('i');i.style.width=Math.max(0,v)/max*100+'%';const w=el('span');w.append(i);d.append(el('span',n),w,el('b',v));if(click)d.onclick=()=>click(n);return d})}
+function chart(days){const list=[...Array(14)].map((_,i)=>new Date(Date.now()-(13-i)*864e5).toLocaleDateString('ru')),max=Math.max(1,...list.map(d=>days[d]||0)),cols=el('div',undefined,'cols');
+for(const d of list){const c=el('div');c.style.height=(days[d]||0)/max*100+'%';c.title=d+': '+(days[d]||0);cols.append(c)}return[cols,el('small',list[0]+' — '+list[13])]}
+function pager(total,size){const d=el('div',undefined,'r'),pages=Math.max(1,Math.ceil(total/size));page=Math.min(page,pages-1);
+for(const [t,step] of [['◀',-1],['▶',1]]){const b=el('button',t);b.onclick=()=>{page=Math.max(0,Math.min(pages-1,page+step));draw()};d.append(b)}d.append(el('span',`Страница ${page+1} из ${pages}`));return d}
+function draw(){const v=$('view');v.textContent='';[...$('views').querySelectorAll('button')].forEach(b=>b.classList.toggle('on',b.dataset.v===view));
+if(view==='top'){const rows=[...all].sort((a,b)=>val(b,key)-val(a,key));const p=pager(rows.length,10);
+v.append(sel(Object.entries(F),key,x=>{key=x;page=0;draw()}),...bars(rows.slice(page*10,page*10+10).map(u=>[u.name,val(u,key)]),n=>{const i=rows.findIndex(u=>u.name===n);who=n;view='man';page=0;draw()}),p)}
+if(view==='man'){const u=all.find(x=>x.name===who)||all[0];if(!u)return v.append(el('p','Зрителей пока нет'));who=u.name;
+const mine=[...ses].reverse().filter(s=>s.v?.[u.name]),rank=k=>'#'+(1+all.filter(o=>val(o,k)>val(u,k)).length)+' из '+all.length;
+const month=mine.filter(s=>Date.now()-s.start<30*864e5),sum=f=>month.reduce((a,s)=>a+s.v[u.name][f],0);
+v.append(sel(all.map(x=>[x.name,x.name]),who,x=>{who=x;page=0;draw()}),banner(u.name,'Отчёт по зрителю · место по сообщениям '+rank('msg')),
+tiles([['часов на стриме',(u.watch/60).toFixed(1)],['сообщений · '+rank('msg'),val(u,'msg')],['баллов · '+rank('points'),val(u,'points')],['серия · '+rank('streak'),val(u,'streak')]]),
+el('h3','За 30 дней'),tiles([['стримов посетил',month.length+' из '+ses.filter(s=>Date.now()-s.start<30*864e5).length],['часов',(sum('w')/60).toFixed(1)],['сообщений',sum('m')],['сообщений в час',sum('w')?Math.round(sum('m')/sum('w')*60):0]]),
+el('h3','🎖 Роли и достижения'),el('p',[...u.roles.map(r=>r.name+(r.until?' до '+new Date(r.until).toLocaleTimeString('ru'):'')),...u.ach.map(a=>'🏅 '+a)].join(', ')||'пока нет'),el('h3','🎵 Вкус в музыке'),el('p',taste(u)),el('h3','🧠 Характер по сообщениям (шуточный)'),el('p',nature(u)),el('h3','Графики зрителя за 30 дней'),graphs(ser.users[u.name]),el('h3','Сообщения за 30 дней'),line([...Array(30)].map((_,i)=>u.days[new Date(Date.now()-(29-i)*864e5).toLocaleDateString('ru')]||0)),
+el('h3','Минут на стриме (по трансляциям)'),line([...mine].reverse().slice(-30).map(s=>s.v[u.name].w)),
+el('h3','Сообщения (по трансляциям)'),line([...mine].reverse().slice(-30).map(s=>s.v[u.name].m)),el('h3','Все показатели'),tiles(Object.keys(F).map(k=>[F[k]+' · '+rank(k),val(u,k)])));
+if(mine.length)v.append(el('h3','Последние стримы'),table(['Дата','Стрим','Смотрел','Доля стрима','Сообщения'],mine.slice(0,7).map(s=>{const x=s.v[u.name];return[new Date(s.start).toLocaleDateString('ru'),s.title||s.game||'',x.w+' мин',Math.min(100,Math.round(x.w/Math.max(1,(s.end-s.start)/6e4)*100))+'%',x.m]})));
+const log=u.log.filter(l=>T[type].test(l.text)),p=pager(log.length,8);
+v.append(el('h3','История действий'),sel(Object.keys(T).map(x=>[x,x]),type,x=>{type=x;page=0;draw()}),table(['Дата и время','Что было'],log.slice(page*8,page*8+8).map(l=>[new Date(l.t).toLocaleString('ru'),l.text])),p)}
+if(view==='all'){
+v.append(el('h3','Весь чат за 30 дней'),graphs(ser.all),tiles([['👥 Зрителей',all.length],...['msg','cmd','rew','song','au','pred','raf'].map(k=>[F[k],all.reduce((s,u)=>s+val(u,k),0)])]));
+const grid=el('div',undefined,'tops');for(const k in F){const top=[...all].sort((a,b)=>val(b,k)-val(a,k)).slice(0,3).filter(u=>val(u,k)>0),c=el('div',undefined,'top');c.append(el('h3',F[k]));
+if(!top.length)c.append(el('small','пока пусто'));c.append(...bars(top.map((u,i)=>[['🥇','🥈','🥉'][i]+' '+u.name,val(u,k)]),n=>{who=n.slice(n.indexOf(' ')+1);view='man';page=0;draw()}));grid.append(c)}v.append(grid)}
+if(view==='stream'&&ses.length){const s=ses.find(x=>x.start===pickS)||ses.at(-1),people=Object.entries(s.v||{}),mins=Math.round((s.end-s.start)/6e4);
+const top=(f,title)=>{const c=el('div',undefined,'top');c.append(el('h3',title),...bars([...people].sort((a,b)=>b[1][f]-a[1][f]).slice(0,5).map(([n,x])=>[n,x[f]]),n=>{who=n;view='man';page=0;draw()}));return c};
+const tops=el('div',undefined,'tops');tops.append(top('m','Топ по сообщениям'),top('w','Дольше всех смотрели (мин)'));
+const events=all.flatMap(u=>u.log.filter(l=>l.t>=s.start&&l.t<=s.end));const n=r=>events.filter(l=>r.test(l.text)).length;
+v.append(sel([...ses].reverse().map(x=>[x.start,new Date(x.start).toLocaleString('ru')+' · '+(x.game||'')]),s.start,x=>{pickS=+x;draw()}),banner(s.title||'Трансляция','Отчёт по трансляции · '+new Date(s.start).toLocaleString('ru')+' · '+(s.game||'')),
+tiles([['длительность',Math.floor(mins/60)+' ч '+mins%60+' мин'],['средний онлайн',Math.round(s.sum/s.n)],['пиковый онлайн',s.peak],['зрителей в чате',people.length],['сообщений',s.msg],['заказов музыки',n(/^Трек/)],['наград куплено',n(/^Награда/)],['бонусов и серий',n(/^(Бонус|Серия)/)]]),
+el('h3','Онлайн во время стрима'),line(s.samples||[]),tops)}
+if(view==='stream'){const month=ses.filter(s=>Date.now()-s.start<30*864e5),hours=s=>(s.end-s.start)/36e5,avg=s=>Math.round(s.sum/s.n),total=month.reduce((a,s)=>a+hours(s),0);
+v.append(el('h3','За 30 дней'),tiles([['📺 Стримов',month.length],['⏱ Часов',total.toFixed(1)],['👁 Средний онлайн',month.length?Math.round(month.reduce((a,s)=>a+avg(s)*hours(s),0)/(total||1)):0],['🚀 Пик',Math.max(0,...month.map(s=>s.peak))],['💬 Сообщений',month.reduce((a,s)=>a+s.msg,0)]]),
+el('h3','Зрителей в чате по стримам'),line(ses.slice(-30).map(s=>Object.keys(s.v||{}).length)),el('h3','Средний онлайн по стримам'),line(ses.slice(-30).map(avg)),el('h3','Пиковый онлайн'),line(ses.slice(-30).map(s=>s.peak)));
+const list=[...ses].reverse(),p=pager(list.length,8),t=el('table'),row=(tag,a)=>{const r=el('tr');r.append(...a.map(x=>el(tag,x)));return r};
+t.append(row('th',['Начало','Название / игра','Длительность','Средний','Пик','Сообщения']),...list.slice(page*8,page*8+8).map(s=>row('td',[new Date(s.start).toLocaleString('ru'),(s.title||'')+' / '+(s.game||''),hours(s).toFixed(1)+' ч',avg(s),s.peak,s.msg])));v.append(t,p)}}
+function banner(title,sub){const d=el('div',undefined,'banner'),w=el('div');w.append(el('h2',title),el('small',sub));d.append(el('b',title[0].toUpperCase()),w);return d}
+function table(head,rows){const t=el('table'),row=(tag,a)=>{const r=el('tr');r.append(...a.map(x=>el(tag,x)));return r};t.append(row('th',head),...rows.map(a=>row('td',a)));return t}
+function tiles(list){const d=el('div',undefined,'cards');for(const [n,x] of list){const c=el('div',n);c.append(el('b',x));d.append(c)}return d}
+function line(data){if(!data.length)return el('p','Данные появятся после первого стрима с запущенным ботом');
+const d=el('div'),max=Math.max(1,...data),pts=data.map((y,i)=>`${data.length>1?i/(data.length-1)*600:300},${110-y/max*100}`).join(' ');
+d.innerHTML=`<svg viewBox="0 0 600 120" style="width:100%"><polygon points="0,115 ${pts} 600,115" fill="#9146ff33"/><polyline points="${pts}" fill="none" stroke="#9146ff" stroke-width="3"/></svg><small>максимум: ${max}</small>`;return d}
+function tools(){for(const id of ['sname','fname']){const s=$(id),old=s.value;if(document.activeElement===s)continue;s.replaceChildren(...all.map(u=>new Option(u.name)));if(old)s.value=old}
+const u=all.find(x=>x.name===$('sname').value);$('sinfo').textContent=u?`Честная серия: ${u.h.streak} · с поправками: ${u.e.streak} · можно вернуть: ${u.lost}`:''}
+let ses=[],pickS,ser={all:{},users:{}};
+const graphs=data=>{const g=el('div',undefined,'tops'),days=[...Array(30)].map((_,i)=>{const t=new Date(Date.now()-(29-i)*864e5);return new Date(t-t.getTimezoneOffset()*6e4).toISOString().slice(0,10)});
+for(const [k,t] of Object.entries({...F,points:$('kind').value==='h'?'Заработано баллов':'Прирост баллов',streak:'Выдано серий'})){const key=k==='points'&&$('kind').value==='h'?'hpoints':k,c=el('div',undefined,'top');c.append(el('h3',t),line(days.map(d=>Math.max(0,data?.[d]?.[key]||0))));g.append(c)}return g};
+const taste=u=>{const G=[[/metal|метал/i,'Метал','мощная'],[/rock|рок|alternative|альтернатив|punk|панк/i,'Рок','энергичная'],[/hip|rap|рэп|хип/i,'Рэп и хип-хоп','ритмичная'],[/dance|electro|house|танц|электрон/i,'Электронная и танцевальная','заводная'],[/pop|поп/i,'Поп','лёгкая'],[/classic|класс|ambient|new age|jazz|джаз/i,'Классика и джаз','спокойная'],[/soundtrack|саундтрек|anime/i,'Саундтреки','атмосферная'],[/r&b|soul|соул/i,'R&B и соул','спокойная'],[/шансон|chanson/i,'Шансон','душевная']];
+const c={};let n=0;for(const l of u.log)if(l.g){const x=G.find(x=>x[0].test(l.g));const k=x?x[1]+'|'+x[2]:l.g+'|разная';c[k]=(c[k]||0)+1;n++}
+if(!n)return u.log.some(l=>l.text.startsWith('Трек: '))?'жанр определяется, загляни через минуту (некоторых треков в каталоге нет)':'пока неизвестен: заказов не было';
+const top=Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,3);return top.map(([k,v])=>k.split('|')[0]+' '+Math.round(v/n*100)+'%').join(', ')+' · настроение: '+top[0][0].split('|')[1]};
+const nature=u=>{const s=u.style;if(!s||s.n<10)return 'пока неизвестен: нужно хотя бы 10 сообщений';const r=k=>s[k]/s.n;
+return [r('lol')>.2&&'весельчак',r('q')>.2&&'любознательный',r('ex')>.2&&'эмоциональный',r('caps')>.1&&'громкий (пишет капсом)',r('emo')>.2&&'любитель смайлов',s.len/s.n>60&&'рассказчик',s.len/s.n<15&&'немногословный'].filter(Boolean).join(', ')||'спокойный'};async function load(){all=await(await fetch('/stats'+(window.statsQuery||''))).json();ses=await(await fetch('/sessions')).json();ser=await(await fetch('/stats-series?'+(window.statsQuery||'').slice(1))).json();tools();if(!$('view').contains(document.activeElement))draw()}
+window.statsLoad=()=>load();
+const change=async body=>{await post(body);load()},streak=x=>change({streak:{name:$('sname').value,...x}});
+document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>streak({add:+b.dataset.a}));$('sset').onclick=()=>$('sval').value!==''&&streak({set:$('sval').value});$('sback').onclick=()=>streak({restore:true});$('sname').onchange=tools;
+for(const k in F)if(k!=='points'&&k!=='streak')$('fkey').add(new Option(F[k],k));
+$('fset').onclick=()=>$('fval').value!==''&&change({fix:{name:$('fname').value,key:$('fkey').value,set:+$('fval').value}});
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;page=0;draw()});$('kind').onchange=draw;load();setInterval(load,5000);
+}</script>
+<script>{
+$('tw').onclick=async()=>{$('twmsg').textContent=await(await post({loginStart:{clientId:$('cid').value,channel:$('channel').value}})).text()};
+fetch('/api').then(r=>r.json()).then(d=>$('idrow').hidden=d.hasId);
+const h=new URLSearchParams(location.hash.slice(1));
+if(h.get('access_token')){history.replaceState(null,'','/');post({login:{token:h.get('access_token'),state:h.get('state')}}).then(r=>r.text()).then(t=>{const p=document.createElement('h2');p.textContent=t;document.body.replaceChildren(p);document.body.style.cssText='padding:40px!important;overflow:auto'})}
+}</script>
+<script>$('mpb').onclick=async()=>{$('mpm').textContent=await(await post({modpass:$('mp').value})).text();$('mp').value=''};</script>
+<script>{
+const P={chat:'💬 Писать в чат приложения',rewards:'🏆 Награды: добавлять и менять',widgets:'🖼️ Виджеты',rename:'⌨️ Менять слова команд',off:'⌨️ Включать и выключать команды',own:'⌨️ Свои команды',skip:'🎵 Скип музыки',black:'🎵 Чёрный список',volume:'🎵 Громкость',auction:'🔨 Аукцион',raffle:'🎁 Розыгрыш',pred:'🔮 Прогнозы',give:'🪙 Выдавать баллы',take:'🪙 Снимать баллы',refund:'🪙 Возвращать баллы',series:'🔥 Серии',fix:'📊 Поправки статистики',prices:'💰 Цены и бонусы',obs:'🎬 Сцены и источники OBS',stop:'⛔ Выключать стрим'};
+const L={chat:['msg','sendmsg'],rewards:['list','add'],widgets:['widgets','addw'],own:['own','addown'],skip:['skip'],black:['ban','black'],volume:['volume'],auction:['gstart','gmode','gs','gm','gh','gend','gcancel'],raffle:['gword','rs','rm','rh','rstart','rend','rcancel','rtest'],pred:['ptitle','popts','psec','pstart','pinfo'],refund:['hist'],series:['sname','sval','sset','sback'],fix:['fname','fkey','fval','fset'],prices:['set'],stop:['stopbtn']};
+const say=async b=>$('mpm').textContent=await(await post(b)).text();
+$('shr').onclick=()=>say({share:true});$('unshr').onclick=()=>say({unshare:true});$('mcopy').onclick=()=>navigator.clipboard.writeText($('mlink').textContent);
+for(const k in P){const l=document.createElement('label');l.textContent=P[k];const i=document.createElement('input');i.type='checkbox';i.dataset.p=k;l.append(i);$('perms').append(l)}
+$('perms').onchange=()=>post({perms:Object.fromEntries([...document.querySelectorAll('[data-p]')].map(i=>[i.dataset.p,i.checked]))});
+async function tick(){const d=await(await fetch('/api')).json();
+if(!d.mod){document.querySelectorAll('[data-p]').forEach(i=>i.checked=!!d.perms[i.dataset.p]);$('mlink').textContent=d.link;
+$('mlist').textContent='';for(const [n,t] of Object.entries(d.mods)){const e=document.createElement('div');e.textContent=(Date.now()-t<15000?'🟢 ':'⚪ ')+n+' · '+new Date(t).toLocaleString('ru');$('mlist').append(e)}return}
+const lock=(id,no)=>{const e=$(id);if(e)for(const x of [e,...e.querySelectorAll('input,button,select,textarea')])x.disabled=no};
+for(const k in L)L[k].forEach(id=>lock(id,!d.perms[k]));
+for(const id of ['who','n','give'])lock(id,!d.perms.give&&!d.perms.take);
+for(const [q,k] of [['[data-c]','rename'],['[data-off]','off'],['[data-a]','series']])document.querySelectorAll(q).forEach(e=>e.disabled=!d.perms[k]);
+for(const id of ['conn','tw','upd','mp','mpb','shr','unshr','perms'])lock(id,true)}
+tick();setInterval(tick,3000)}</script>
+<script>{
+let seen;const check=async()=>{const d=await(await fetch('/api')).json();if(seen===undefined)seen=d.others;
+const a=document.activeElement,busy=document.querySelector('dialog[open]')||(a&&/TEXTAREA|SELECT/.test(a.tagName))||(a&&a.tagName==='INPUT'&&a.type!=='checkbox'&&a.type!=='range');
+if(d.others!==seen&&!busy)location.reload()};check();setInterval(check,2000)}</script>
+<script>$('ngs').onclick=async()=>{$('mpm').textContent=await(await post({ngrok:{token:$('ngt').value,domain:$('ngd').value}})).text()};</script>
+<script>{
+$('examples').onclick=()=>{for(const [n,w,l] of [['!шляпа','шляпу','Панама New Era\nКепка Nike\nЦилиндр Stetson | 3\nЗолотая корона (легендарная) | 1'],['!трусы','трусы','Боксеры Calvin Klein\nСемейники Uniqlo\nПлавки Puma\nСтринги Victoria’s Secret (редкие) | 2'],['!кепка','кепку','Nike\nAdidas\nNew Era\nPuma\nGucci (эпическая) | 2']])ownRow({name:n,type:'list',reply:'{user} сегодня носит '+w+': {список}',list:l});$('save').click()};
+let sure;$('clean').onclick=async()=>{if(!sure){sure=true;$('clean').textContent='Точно убрать? Нажми ещё раз';setTimeout(()=>{sure=false;$('clean').textContent='Убрать тех, кого нет в чате'},5000);return}
+sure=false;$('clean').textContent='Убрать тех, кого нет в чате';$('cleanmsg').textContent=await(await post({clean:true})).text()}}</script>
+<script>{
+const play=document.createElement('button');play.textContent='⏯ Пауза / играть';play.onclick=()=>post({pause:true});
+const speed=document.createElement('select');for(const v of [0.5,0.75,1,1.25,1.5,2])speed.add(new Option('Скорость ×'+v,v));speed.value=1;speed.onchange=()=>post({rate:+speed.value});
+$('skip').before(play,' ',speed,' ');
+const area=$('black'),eye=document.createElement('button');area.style.display='none';eye.textContent='👁 Показать запрещённые слова';
+eye.onclick=()=>{const show=area.style.display==='none';area.style.display=show?'':'none';eye.textContent=show?'🙈 Скрыть запрещённые слова':'👁 Показать запрещённые слова'};area.before(eye);
+}</script>
+<script>{
+const list=document.createElement('div');list.id='qlist';$('now').after(list);
+async function tick(){const d=await(await fetch('/api')).json();
+list.replaceChildren(...d.queue.map((t,i)=>{const r=document.createElement('div');r.className='r';const b=document.createElement('button');b.textContent='⏭ Убрать';b.disabled=d.mod&&!d.perms.skip;b.onclick=async()=>{await post({drop:t.id});tick()};r.append(b,`${i+1}. ${t.title} (${t.by})`);return r}));}
+tick();setInterval(tick,3000)}</script>
+<style>.tops{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px;margin-top:8px}.top,.cards div{border:1px solid #8884!important;border-radius:12px!important;background:#9146ff12}.top{padding:0 10px 8px}.top h3{margin:8px 0;font-size:15px}.top .bar{grid-template-columns:110px 1fr 45px;font-size:13px}.bar i{background:linear-gradient(90deg,#9146ff,#d06bff)!important}#views button.on{background:#9146ff;color:#fff}</style>
+<style>.banner{display:flex;gap:14px;align-items:center;margin:8px 0;padding:14px;border-radius:12px;background:linear-gradient(120deg,#9146ff55,#9146ff0d)}.banner>b{width:56px;height:56px;border-radius:50%;background:#9146ff;color:#fff;display:grid;place-items:center;font-size:28px;flex:none}.banner h2{margin:0;border:0;padding:0}
+.cards div{display:flex;flex-direction:column-reverse;justify-content:flex-end;text-align:center;font-size:12px;text-transform:uppercase;border-top:3px solid #9146ff!important}.cards b{font-size:26px}
+#view h3{text-transform:uppercase;font-size:13px;letter-spacing:.08em;border-left:4px solid #9146ff;padding-left:8px}#view th{text-transform:uppercase;font-size:11px}#view tr:nth-child(even){background:#8881}</style>
+<script>{
+$('stopbtn').onclick=()=>$('sure').showModal();$('no').onclick=()=>$('sure').close();
+$('yes').onclick=async()=>{$('sure').close();$('stopmsg').textContent=await(await post({stopStream:true})).text()};
+let first=true;const tick=async()=>{const d=await(await fetch('/api')).json();if($('autost'))$('autost').textContent=d.autoStatus||'';
+if(first){first=false;if(d.live){$('auto').checked=d.live.auto;$('games').value=d.live.games;$('hide').value=d.live.hide;$('rules').value=d.live.rules}else $('autobox').textContent='Настраивает только стример'}};tick();setInterval(tick,5000);
+$('asave')?.addEventListener('click',()=>{const live={auto:$('auto').checked,games:$('games').value,rules:$('rules').value,hide:$('hide').value};if($('obsp').value)live.obsPass=$('obsp').value;post({live});$('obsp').value=''});
+}</script>
+<script>{
+const per=document.createElement('select'),cat=document.createElement('select');
+for(const [v,t] of [[0,'За всё время'],[1,'За день'],[7,'За неделю'],[30,'За месяц'],[365,'За год'],[730,'За 2 года']])per.add(new Option(t,v));cat.add(new Option('Все категории',''));
+$('views').append(per,cat);
+per.onchange=cat.onchange=()=>{window.statsQuery='?days='+per.value+'&cat='+encodeURIComponent(cat.value);per.blur();cat.blur();window.statsLoad()};
+const fill=async()=>{for(const c of await(await fetch('/cats')).json())if(![...cat.options].some(o=>o.value===c))cat.add(new Option(c,c))};fill();setInterval(fill,30000)}</script>
+<script>for(const id of ['auto','games','rules','hide','obsp'])$(id)?.addEventListener('change',()=>{$('asave')?.click();setTimeout(()=>window.statsLoad(),500)});
+fetch('/api').then(r=>r.json()).then(d=>{if(d.mod)for(const id of ['hide','obsp'])$(id).disabled=true});</script>
+<script>{
+let player,vod={},at=null,channel='';
+const host=location.hostname,elapsed=()=>(Date.now()-vod.start)/1000;
+function open(time){const box=$('player');box.textContent='';player=null;at=time===undefined?null:time;
+if(!window.Twitch||!channel)return;
+player=new Twitch.Player(box,{width:'100%',height:420,parent:[host],autoplay:true,muted:false,...(at===null?{channel}:{video:vod.id,time:Math.floor(at)+'s'})});
+player.addEventListener(Twitch.Player.READY,()=>player.setVolume($('pvol').value/100))}
+async function go(time){vod=await(await fetch('/vod')).json();if(!vod.id){$('pmsg').textContent='Перемотка работает во время стрима, если на Twitch включено сохранение записей';return}
+$('pmsg').textContent='';if(time>=elapsed()-40)return open();const t=Math.max(0,time);if(at===null)open(t);else{at=t;player.seek(t)}}
+const now=()=>at===null?(vod.start?elapsed():1e9):player.getCurrentTime();
+$('pp').onclick=()=>player&&(player.isPaused()?player.play():player.pause());
+$('pvol').oninput=()=>{player?.setMuted(false);player?.setVolume($('pvol').value/100)};
+$('back').onclick=async()=>{vod=await(await fetch('/vod')).json();go((at===null?elapsed():player.getCurrentTime())-30)};
+$('fwd').onclick=()=>at!==null&&go(player.getCurrentTime()+30);$('golive').onclick=()=>open();
+$('seek').onchange=async()=>{vod=await(await fetch('/vod')).json();go($('seek').value/1000*elapsed())};
+let where=null;setInterval(()=>{const s=$('player').closest('section'),here=s.hidden?null:s.parentElement;
+if(here!==where){where=here;$('player').textContent='';$('tchat').textContent='';player=null;
+if(here&&channel){open();const f=document.createElement('iframe');f.src=`https://www.twitch.tv/embed/${channel}/chat?parent=${host}&darkpopout`;f.style.cssText='width:100%;height:100%;border:0';$('tchat').append(f)}}
+if(player&&vod.start&&document.activeElement!==$('seek')){$('seek').max=1000;$('seek').value=at===null?1000:player.getCurrentTime()/elapsed()*1000}},1000);
+const js=document.createElement('script');js.src='https://player.twitch.tv/js/embed/v1.js';js.onload=()=>where=null;document.head.append(js);
+fetch('/api').then(r=>r.json()).then(d=>{channel=d.channel.toLowerCase().replace(/[#@\s]/g,'');$('popout').href=`https://www.twitch.tv/popout/${channel}/chat`;where=null})}</script>
+<script>{
+let mine=null,peer=null,isMod=false;const say=t=>$('rtmsg').textContent=t;
+const ice={iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
+const gathered=pc=>new Promise(r=>{if(pc.iceGatheringState==='complete')return r();pc.onicegatheringstatechange=()=>pc.iceGatheringState==='complete'&&r();setTimeout(r,2000)});
+const rtc=b=>fetch('/rtc',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+async function devices(){const all=await navigator.mediaDevices.enumerateDevices(),s=$('rtmic');if(s.options.length<2)for(const d of all)if(d.kind==='audioinput'&&d.label)s.add(new Option(d.label,d.deviceId));s.value=localStorage.rtmic||'';return all}
+let pending=null;
+const capture=()=>pending||=(async()=>{let all=await devices();
+if(!all.some(d=>d.label)){(await navigator.mediaDevices.getUserMedia({video:true})).getTracks().forEach(t=>t.stop());all=await devices()}
+const cam=all.find(d=>d.kind==='videoinput'&&/obs/i.test(d.label))||(localStorage.anycam&&all.find(d=>d.kind==='videoinput'));
+if(!cam)throw new Error('В OBS нажми «Запустить виртуальную камеру»');
+return mine=await navigator.mediaDevices.getUserMedia({video:{deviceId:cam.deviceId,width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:60}},audio:localStorage.rtmic?{deviceId:localStorage.rtmic,echoCancellation:false,noiseSuppression:false,autoGainControl:false}:false})})().catch(e=>{pending=null;throw e});
+function stop(){peer?.close();peer=null;mine?.getTracks().forEach(t=>t.stop());mine=null;pending=null;$('rt').srcObject=null}
+$('rtstop').onclick=stop;
+$('rtgo').onclick=async()=>{try{say('Подключаюсь…');
+if(!isMod){$('rt').srcObject=await capture();return say('Картинка прямо из OBS')}
+peer?.close();const pc=peer=new RTCPeerConnection(ice);pc.addTransceiver('video',{direction:'recvonly'});pc.addTransceiver('audio',{direction:'recvonly'});
+const got=new MediaStream();pc.ontrack=e=>{got.addTrack(e.track);$('rt').srcObject=got};
+pc.onconnectionstatechange=()=>say({connected:'Прямой эфир',failed:'Сеть не пропускает прямое соединение',disconnected:'Связь прервалась'}[pc.connectionState]||'Подключаюсь…');
+await pc.setLocalDescription();await gathered(pc);const r=await rtc({offer:pc.localDescription.sdp});
+if(!r.ok)return say('Стример не отвечает: пусть включит «Показывать модерам»');
+await pc.setRemoteDescription({type:'answer',sdp:await r.text()})}catch(e){say(e.message)}};
+$('rtshare').checked=localStorage.rtshare==='1';$('rtshare').onchange=()=>localStorage.rtshare=$('rtshare').checked?'1':'';
+$('rtmic').onchange=()=>{localStorage.rtmic=$('rtmic').value;stop()};
+fetch('/api').then(r=>r.json()).then(d=>{isMod=!!d.mod;$('rtown').hidden=isMod;if(isMod)return;devices();
+new EventSource('/events').addEventListener('message',async e=>{const m=JSON.parse(e.data);if(m.type!=='rtc'||!$('rtshare').checked)return;
+try{await new Promise(r=>setTimeout(r,800));const stream=await capture(),pc=new RTCPeerConnection(ice);await pc.setRemoteDescription({type:'offer',sdp:m.offer});
+for(const t of stream.getTracks()){const s=pc.addTrack(t,stream);if(t.kind==='video'){const q=s.getParameters();q.encodings=q.encodings?.length?q.encodings:[{}];q.encodings[0].maxBitrate=6e6;s.setParameters(q).catch(()=>{})}}
+await pc.setLocalDescription();await gathered(pc);await rtc({id:m.id,answer:pc.localDescription.sdp})}catch(err){say(err.message)}})})}</script>
+<style>button,.pane,nav button{transition:background .25s,border-color .25s,transform .15s,opacity .25s}button:hover{transform:translateY(-1px)}button:active{transform:scale(.96)}
+.pane>section{animation:soft .35s ease}dialog[open]{animation:soft .25s ease}.bar i{transition:width .5s}@keyframes soft{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}</style>
+<script>{
+let pick='',busy=false;const btn=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;return b};
+const act=async o=>{document.activeElement?.blur();const r=await(await post({obsDo:o})).text();$('omsg').textContent=r==='ok'?'':r;setTimeout(draw,200)};
+async function draw(){if($('oitems').closest('section').hidden||busy||document.activeElement?.matches('#oitems input'))return;busy=true;try{
+const r=await fetch('/obs?scene='+encodeURIComponent(pick));if(!r.ok){$('omsg').textContent=await r.text();return}const t=await r.json();$('omsg').textContent='';
+$('oscenes').replaceChildren(...t.scenes.map(s=>{const b=btn((s===t.current?'🔴 ':'')+s,()=>{pick=s;act({type:'scene',scene:s})});return b}));
+$('oitems').replaceChildren(...t.items.map(i=>{const d=document.createElement('div');d.className='r';d.append(btn(i.on?'👁 Виден':'🙈 Скрыт',()=>act({type:'item',scene:t.scene,id:i.id,on:!i.on})),i.name);
+if(i.vol!==undefined){const v=document.createElement('input');v.type='range';v.max=100;v.value=i.vol;v.onchange=()=>{v.blur();act({type:'vol',name:i.name,value:+v.value})};d.append(btn(i.muted?'🔇':'🔊',()=>act({type:'mute',name:i.name})),v)}return d}))}finally{busy=false}}
+setInterval(draw,location.hostname.includes('ngrok')?10000:2000);
+$('vcopy').onclick=()=>{navigator.clipboard.writeText('http://localhost:3000/viewers');$('vcopy').textContent='Скопировано'};
+new EventSource('/events').addEventListener('message',e=>{const d=JSON.parse(e.data);if(d.type==='viewers')$('vnow').textContent=d.n});
+}</script>
+<style>#gwrap{height:460px;overflow:auto;border:1px solid #8886;border-radius:10px;background:#15151b radial-gradient(#fff2 1px,transparent 1px) 0 0/20px 20px}#graph{position:relative;width:1100px;height:900px}#wires{position:absolute;inset:0;width:100%;height:100%}
+#wires path{fill:none;stroke:#fff;stroke-width:3;cursor:pointer}.node{position:absolute;width:230px;border-radius:10px;background:#23232e;color:#eee;box-shadow:0 4px 14px #0008}.node header{padding:6px 10px;border-radius:10px 10px 0 0;cursor:move;touch-action:none;display:flex;justify-content:space-between;background:#b33a3a}.node.do header{background:#2b6cd4}
+.node>div{padding:8px;display:grid;gap:6px}.node select,.node input{width:100%;box-sizing:border-box;background:#111;color:#eee}.port{position:absolute;top:8px;right:-9px;width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid #b33a3a;cursor:crosshair;touch-action:none}.node.do .port{left:-9px;border-color:#2b6cd4;pointer-events:none}</style>
+<script>{
+const W={scene:'Открыта сцена',shown:'Источник показан',hidden:'Источник скрыт',start:'Стрим начался',stop:'Стрим закончился'},D={chat:'Написать в чат',scene:'Переключить сцену',show:'Показать источник',hide:'Скрыть источник',reward:'Показать награду',won:'Включить виджет',woff:'Выключить виджет',wtog:'Переключить виджет',wait:'⏱ Задержка'};
+let g={nodes:[],links:[]},lists={scene:[],source:[],reward:[],widget:[]},drag=null;
+const NS='http://www.w3.org/2000/svg',box=$('graph'),svg=$('wires');
+const need=n=>n.when?({scene:'scene',shown:'source',hidden:'source'})[n.type]:({chat:'text',scene:'scene',show:'source',hide:'source',reward:'reward',won:'widget',woff:'widget',wtog:'widget',wait:'num'})[n.type];
+const whenText=n=>({scene:'сцена '+n.arg,shown:`источник ${n.arg} показан`,hidden:`источник ${n.arg} скрыт`,start:'стрим начался',stop:'стрим закончился'})[n.type];
+const doText=n=>({chat:'чат '+n.arg,scene:'сцена '+n.arg,show:`источник ${n.arg} показать`,hide:`источник ${n.arg} скрыть`,reward:'награда '+n.arg,won:`виджет ${n.arg} вкл`,woff:`виджет ${n.arg} выкл`,wtog:`виджет ${n.arg} переключить`,wait:'задержка '+n.arg})[n.type];
+function save(){for(const n of g.nodes)n.cmd=n.when?whenText(n):doText(n);post({live:{graph:g,obsRules:''}})}
+function path(x1,y1,x2,y2){const p=document.createElementNS(NS,'path');p.setAttribute('d',`M${x1} ${y1} C${x1+80} ${y1},${x2-80} ${y2},${x2} ${y2}`);svg.append(p);return p}
+function wires(temp){svg.textContent='';g.links.forEach(([a,b],i)=>{const x=g.nodes.find(n=>n.id===a),y=g.nodes.find(n=>n.id===b);path(x.x+230,x.y+17,y.x,y.y+17).onclick=()=>{g.links.splice(i,1);wires();save()}});if(temp)path(...temp).style.pointerEvents='none'}
+const point=e=>{const r=box.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+function node(n){const d=document.createElement('div');d.className='node'+(n.when?'':' do');d.dataset.id=n.id;d.style.left=n.x+'px';d.style.top=n.y+'px';
+const head=document.createElement('header'),x=document.createElement('span'),body=document.createElement('div'),port=document.createElement('i');head.append(n.when?'⚡ Когда':'▶ Сделать',x);x.textContent='✕';x.style.cursor='pointer';port.className='port';d.append(head,body,port);
+x.onpointerdown=e=>e.stopPropagation();x.onclick=()=>{g.nodes=g.nodes.filter(o=>o!==n);g.links=g.links.filter(l=>!l.includes(n.id));render();save()};
+const kind=document.createElement('select');for(const [k,t] of Object.entries(n.when?W:D))kind.add(new Option(t,k));kind.value=n.type;kind.onchange=()=>{n.type=kind.value;n.arg='';render();save()};body.append(kind);
+const what=need(n);if(what){let a;if(what==='text'||what==='num'){a=document.createElement('input');a.placeholder=what==='num'?'Секунд':'Текст сообщения';if(what==='num')a.type='number'}else{a=document.createElement('select');a.add(new Option('— выбери —',''));for(const v of new Set([...lists[what],n.arg].filter(Boolean)))a.add(new Option(v,v))}a.value=n.arg||'';a.onchange=()=>{n.arg=a.value;a.blur();save()};body.append(a)}
+if(n.when){const t=document.createElement('button');t.textContent='▶ Проверить';t.onclick=()=>post({fire:whenText(n)});body.append(t)}
+head.onpointerdown=e=>{head.setPointerCapture(e.pointerId);const [px,py]=point(e),dx=px-n.x,dy=py-n.y;head.onpointermove=m=>{const [mx,my]=point(m);n.x=Math.max(0,Math.min(870,mx-dx));n.y=Math.max(0,Math.min(750,my-dy));d.style.left=n.x+'px';d.style.top=n.y+'px';wires()};head.onpointerup=()=>{head.onpointermove=null;save()}};
+const out=n.when?port:document.createElement('i');if(!n.when){out.className='port out';d.append(out)}
+out.onpointerdown=e=>{const port=out;port.setPointerCapture(e.pointerId);port.onpointermove=m=>wires([n.x+230,n.y+17,...point(m)]);port.onpointerup=u=>{port.onpointermove=null;const to=+document.elementFromPoint(u.clientX,u.clientY)?.closest('.node.do')?.dataset.id;if(to&&to!==n.id&&!g.links.some(l=>l[0]===n.id&&l[1]===to)){g.links.push([n.id,to]);save()}wires()}};
+box.append(d)}
+function render(){box.querySelectorAll('.node').forEach(e=>e.remove());g.nodes.forEach(node);wires()}
+function add(when){const count=g.nodes.filter(n=>!!n.when===when).length;g.nodes.push({id:Date.now(),when,type:when?'scene':'chat',arg:'',x:when?30:420,y:20+count%5*150});render();save()}
+$('nwhen').onclick=()=>add(true);$('ndo').onclick=()=>add(false);
+async function options(){const d=await(await fetch('/api')).json();lists.reward=d.rewards.map(r=>r.name);lists.widget=d.widgets.map(w=>w.name);
+try{const r=await fetch('/obs?scene=');if(r.ok){const t=await r.json();lists.scene=t.scenes;const all=await Promise.all(t.scenes.map(async s=>(await(await fetch('/obs?scene='+encodeURIComponent(s))).json()).items.map(i=>i.name)));lists.source=[...new Set(all.flat())]}}catch{}return d}
+options().then(d=>{if(!d.live){$('orbox').hidden=true;return}g=d.live.graph||g;for(const n of [...g.nodes])if(n.delay){const w={id:n.id+1,type:'wait',arg:n.delay,x:n.x,y:n.y+120};for(const l of g.links)if(l[1]===n.id)l[1]=w.id;g.links.push([w.id,n.id]);g.nodes.push(w);delete n.delay}render();if(g.nodes.length)save()});
+box.closest('section').addEventListener('pointerenter',()=>options().then(()=>{if(!document.activeElement?.closest('#graph'))render()}))}</script>
+<script>new EventSource('/events').addEventListener('message',e=>{const d=JSON.parse(e.data);if(d.type!=='state')return;
+for(const row of $('widgets').children){const v=k=>row.querySelector('[data-k='+k+']'),w=d.widgets.find(w=>w.name===v('name').value&&w.image===v('image').value);if(w)v('on').checked=w.on!==false}});
+setInterval(async()=>{const d=await(await fetch('/api')).json();$('oinfo').textContent=d.obsInfo},2000)</script>
+<style>#hist{max-height:none!important}</style>
+<script>{
+const M=[['msg','Сообщений'],['rep','Ответов'],['cmd','Команд'],['streak','Серия'],['points','Баллов'],['rew','Наград куплено'],['song','Треков заказано'],['skip','Скипов'],['au','Аукционов'],['raf','Розыгрышей'],['pred','Прогнозов'],['watch','Минут на стриме']];
+const S={roles:[['name','Название роли'],['skip','Скип','checkbox'],['volume','Громкость','checkbox'],['free','Всё бесплатно','checkbox'],['nocd','Без кулдаунов','checkbox']],
+ach:[['name','Название'],['metric','',M],['goal','Сколько нужно','number'],['bonus','Бонус баллов','number'],['hidden','Скрытое (не писать в чат)','checkbox']],
+keys:[['key','Клавиша'],['type','',[['item','Показать / скрыть источник'],['mute','Звук источника'],['scene','Открыть сцену']]],['name','Название в OBS']],cd:[['cmd','!команда'],['sec','Секунд','number']]};
+function erow(k,o={}){const d=document.createElement('div');d.className='r';for(const [f,label,type] of S[k]){let i;if(Array.isArray(type)){i=document.createElement('select');for(const [v,t] of type)i.add(new Option(t,v));i.value=o[f]||type[0][0]}else{i=document.createElement('input');i.type=type||'text';i.placeholder=label;if(type==='checkbox')i.checked=!!o[f];else i.value=o[f]??''}i.dataset.f=f;if(type==='checkbox'){const l=document.createElement('span');l.append(i,' '+label);d.append(l)}else d.append(i)}
+const x=document.createElement('button');x.textContent='🗑';x.onclick=()=>{d.remove();save(k)};d.append(x);$('e-'+k).lastChild.before(d)}
+const save=async k=>{await post({[k]:[...$('e-'+k).querySelectorAll('.r')].map(d=>Object.fromEntries([...d.querySelectorAll('[data-f]')].map(i=>[i.dataset.f,i.type==='checkbox'?i.checked:i.value.trim()])))});if(k==='roles')fill()};
+const fill=async()=>{const d=await(await fetch('/api')).json();if(d.roles)$('grole').replaceChildren(...d.roles.filter(r=>r.name).map(r=>new Option(r.name)));return d};
+fill().then(d=>{for(const k in S){const add=document.createElement('button');add.textContent='➕ Добавить';add.onclick=()=>erow(k);$('e-'+k).append(add);$('e-'+k).onchange=()=>save(k);(d[k]||[]).forEach(o=>erow(k,o))}});
+for(const [id,remove] of [['gadd',false],['gdel',true]])$(id).onclick=()=>post({grant:{name:$('gname').value,role:$('grole').value,minutes:+$('gmin').value,remove}});
+const tip=document.createElement('div');$('set').after(tip);
+setInterval(async()=>{const d=await(await fetch('/api')).json();$('kerr').textContent=d.keyError||'';const s=d.settings,hour=s.per*60/s.minutes+s.bonus*60/s.bonusMinutes;
+const round=v=>Math.max(10,Math.round(v/10)*10),price=m=>round(hour*m/60),judge=(v,g)=>v<g*.6?'дёшево':v>g*1.6?'дорого':'нормально';
+const list=[['Заказ музыки',s.songPrice,price(20)],...d.rewards.map(r=>[r.name,r.price,price(/\.(mp4|webm)$/i.test(r.image)?60:r.image||r.sound?40:20)])];
+tip.replaceChildren(Object.assign(document.createElement('h3'),{textContent:`Подсказка цен: активный зритель получает около ${Math.round(hour)} баллов в час`}),...list.map(([n,v,g])=>Object.assign(document.createElement('div'),{textContent:`${n}: сейчас ${v}, ориентир ${g} — ${judge(v,g)}`})))},3000)}</script>
+<script>{
+const d=document.createElement('div');d.className='r';const i=document.createElement('input');i.placeholder='Название или ссылка на трек';i.style.flex=1;const out=document.createElement('p');
+const btn=(t,now)=>{const b=document.createElement('button');b.textContent=t;b.onclick=async()=>{if(!i.value.trim())return;out.textContent='Ищу…';out.textContent=await(await post({play:{text:i.value,now}})).text();i.value=''};return b};
+d.append(i,btn('▶ Включить сейчас',true),btn('➕ В очередь',false));$('now').before(d,out)}</script>
+<style>.node.do .port.out{left:auto;right:-9px;pointer-events:auto}</style>
+<script>{
+const out=document.createElement('div'),head=document.createElement('h3');head.textContent='Пропущено ботом';$('now').closest('section').append(head,out);
+let first=true;const send=()=>post({fun:{on:$('fon').checked,rtp:+$('frtp').value,max:+$('fmax').value}});
+const tick=async()=>{const d=await(await fetch('/api')).json();
+out.replaceChildren(...d.skips.map(s=>Object.assign(document.createElement('div'),{textContent:new Date(s.time).toLocaleTimeString('ru')+' · '+s.title+' ('+s.by+') — '+s.reason})));
+if(first){first=false;$('fon').checked=d.fun.on;$('frtp').value=d.fun.rtp;$('fmax').value=d.fun.max;$('fpre').value=[100,95,80].includes(d.fun.rtp)?d.fun.rtp:'';if(d.mod)for(const id of ['fon','fpre','frtp','fmax'])$(id).disabled=true}};
+$('fpre').onchange=()=>{if($('fpre').value)$('frtp').value=$('fpre').value;send()};for(const id of ['fon','frtp','fmax'])$(id).onchange=send;tick();setInterval(tick,3000)}</script>
+<script>{
+const bars=['list','widgets'].map(id=>{const d=document.createElement('div');d.className='r';const b=(t,f)=>{const e=document.createElement('button');e.textContent=t;e.onclick=f;d.append(e);return e};
+const power=b('',async()=>{await post({fxOff:power.dataset.off!=='1'});tick()});b('🗑 Очистить очередь запусков',()=>post({fxClear:true}));$(id).before(d);return power});
+async function tick(){const off=(await(await fetch('/api')).json()).fxOff;for(const p of bars){p.dataset.off=off?'1':'';p.textContent=off?'▶ Запустить виджеты и награды':'⏸ Остановить виджеты и награды'}}tick();setInterval(tick,3000)}</script>
+<style>#clock{font-size:64px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums}#lots input{width:90px}#ginfo{display:none}</style>
+<script>{
+const l=document.createElement('label');l.textContent='🔊 Общая громкость наград и виджетов';const v=document.createElement('input');v.type='range';v.max=100;v.onchange=()=>post({fxVol:+v.value});l.append(v);$('list').before(l);
+const box=document.createElement('div');$('ginfo').before(box);$('gend').textContent='🎡 Крутить колесо';
+box.innerHTML='<div id="clock">00:00</div><div class="r"><button data-s="pause">⏯ Пауза</button><button data-s="60">+1 мин</button><button data-s="30">+30 с</button><button data-s="-30">−30 с</button><label>Продлевать при новом лидере, сек <input id="ext" type="number" style="width:70px"></label></div><div class="r"><input id="lname" placeholder="Название лота"><input id="lsum" type="number" placeholder="Баллы"><button id="ladd">➕ Добавить лот</button></div><table id="lots"></table>';
+box.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>post({timer:b.dataset.s==='pause'?{pause:true}:{add:+b.dataset.s}}));
+$('ext').onchange=()=>post({game:{extend:$('ext').value}});
+$('ladd').onclick=async()=>{await post({lot:{name:$('lname').value,sum:$('lsum').value}});$('lname').value=$('lsum').value='';tick()};
+$('gend').onclick=()=>post({game:{stop:'end',mode:$('gmode').value}});
+async function tick(){const d=await(await fetch('/api')).json();if(document.activeElement!==v)v.value=d.fxVol;
+const g=d.game?.type==='auction'?d.game:null,t=g?Math.max(0,Math.ceil((g.paused||g.ends-Date.now())/1000)):0;
+$('clock').textContent=String(t/60|0).padStart(2,'0')+':'+String(t%60).padStart(2,'0')+(g?.paused?' ⏸':'');
+if($('lots').contains(document.activeElement))return;const lots=Object.entries(g?.lots||{}).sort((a,b)=>b[1]-a[1]),sum=lots.reduce((s,x)=>s+x[1],0)||1;
+$('lots').replaceChildren(...lots.map(([k,n],i)=>{const name=k.slice(1),r=document.createElement('tr'),c=x=>{const e=document.createElement('td');e.append(x);r.append(e)};const inp=document.createElement('input');inp.type='number';inp.value=n;inp.onchange=async()=>{inp.blur();await post({lot:{name,sum:inp.value,set:true}});tick()};
+const del=document.createElement('button');del.textContent='🗑';del.onclick=async()=>{await post({lot:{name,del:true}});tick()};c(i+1);c(name);c(inp);c(Math.round(n/sum*100)+'%');c(del);return r}))}
+tick();setInterval(tick,1000)}</script>
+<script>window.secs=p=>(+$(p+'s').value||0)+60*(+$(p+'m').value||0)+3600*(+$(p+'h').value||0);</script>

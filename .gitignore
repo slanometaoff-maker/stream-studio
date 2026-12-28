@@ -1,0 +1,7 @@
+node_modules/
+dist/
+clips/dist/
+clips/buildtmp/
+config.json
+data*.json
+.venv/
