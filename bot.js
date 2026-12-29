@@ -84,6 +84,7 @@ function onMessage(...a){try{return handle(...a);}finally{ctx=null;}}
 function handle(ch,tags,msg,self){
   if(self)return;
   if(tags['source-room-id']&&tags['source-room-id']!==tags['room-id'])return; // зритель из коллаба
+  send('chat',{n:tags['display-name']||tags.username,text:String(msg).slice(0,140)});
   const name=tags.username,[cmd,...args]=msg.trim().split(/\s+/);
   active.set(name,Date.now());line(name,msg);
   const owner=name===(channel||'стример'),mod=owner||tags.mod,u=user(name),s=db.settings;
@@ -165,7 +166,7 @@ setInterval(()=>{if(token&&Date.now()-last>=db.settings.minutes*60000){last=Date
 
 const MEDIA=path.join(DIR,'media');
 const TYPES={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',mp4:'video/mp4',webm:'video/webm',mp3:'audio/mpeg',wav:'audio/wav',ogg:'audio/ogg',m4a:'audio/mp4'};
-const pages={'/':'panel.html','/music':'music.html','/widget':'alerts.html','/viewers':'viewers.html'};
+const pages={'/':'panel.html','/music':'music.html','/widget':'alerts.html','/viewers':'viewers.html','/chibi':'chibi.html'};
 const handler=(req,res)=>{
   if(!req.mod&&req.headers.host!=='localhost:'+PORT){res.writeHead(403);return res.end('Открой http://localhost:3000');}
   const url=req.url.split('?')[0];
@@ -209,6 +210,9 @@ const handler=(req,res)=>{
         const d=JSON.parse(body);
         if(req.mod)filterMod(d,req.mod);
         if(d.features){if(!req.mod){db.features={...db.features,...d.features};save();}return res.end(JSON.stringify(db.features||{}));}
+        if(d.chibi!==undefined){const def={on:true,bubbles:true,size:100,max:20,x:0,y:70,w:100,h:28};
+          if(!req.mod&&d.chibi){const n=(k,a,z)=>Math.max(a,Math.min(z,Number(d.chibi[k])||0));db.chibi={on:!!d.chibi.on,bubbles:!!d.chibi.bubbles,size:n('size',30,300),max:n('max',1,60),x:n('x',0,95),y:n('y',0,95),w:n('w',5,100),h:n('h',0,100)};save();}
+          return res.end(JSON.stringify({...def,...db.chibi}));}
         if(d.replies!==undefined){if(!req.mod&&d.replies){db.replies=d.replies;save();}return res.end(JSON.stringify({replies:db.replies||{},keys:Object.fromEntries([...Object.keys(DEF),'games'].map(k=>[k,k==='games'?'!игры':c(k)]))}));}
         if(d.playerMode!==undefined){if(!req.mod&&['big','small'].includes(d.playerMode)){db.player=d.playerMode;save();sync();}return res.end(db.player||'big');}
         if(d.open)return res.end(!req.mod&&global.openFolder?global.openFolder(d.open):'Только в приложении');

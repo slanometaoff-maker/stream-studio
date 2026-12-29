@@ -597,3 +597,11 @@ acts.querySelector('button').onclick=()=>acts.close();acts.onclose=()=>home.inse
 add('✏️ Ответы бота',async()=>{const d=await(await api({replies:null})).json(),el=reps.querySelector('div');el.replaceChildren();
 for(const k in d.keys){const l=document.createElement('label'),i=document.createElement('input');i.dataset.k=k;i.value=d.replies[k]||'';i.placeholder='{ответ}';i.style.width='100%';l.style.display='block';l.append(d.keys[k],i);el.append(l)}reps.showModal()});
 reps.querySelector('button').onclick=async()=>{const r={};for(const i of reps.querySelectorAll('input'))if(i.value.trim())r[i.dataset.k]=i.value.trim();await api({replies:r});reps.close()}}</script>
+<script>{const sec=[...document.querySelectorAll('h2')].find(h=>h.textContent.trim()==='Виджеты для OBS').closest('section'),box=document.createElement('div');
+const api=v=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({chibi:v})}).then(r=>r.json());
+box.innerHTML='<h3>Чибики на экране</h3><p>Команды чата: !прыжок !спать !встать !стоп !гулять !бомба !пинок !толкнуть (после трёх последних можно написать ник). Перетаскивать: в OBS правой кнопкой по источнику → «Взаимодействие».</p>';
+const F={on:'Включены',bubbles:'Текст из чата над головой',size:'Размер, %',max:'Сколько максимум',x:'Территория: отступ слева, %',y:'Территория: отступ сверху, %',w:'Территория: ширина, %',h:'Территория: высота, %'},I={};
+for(const k in F){const l=document.createElement('label'),i=document.createElement('input');i.type=k==='on'||k==='bubbles'?'checkbox':'number';I[k]=i;l.style.display='block';l.append(F[k]+' ',i);box.append(l);
+i.onchange=()=>{const v={};for(const n in I)v[n]=I[n].type==='checkbox'?I[n].checked:+I[n].value;api(v)}}
+for(const [t,f] of [['Скопировать ссылку для OBS',b=>{navigator.clipboard.writeText('http://localhost:3000/chibi');b.textContent='Скопировано'}],['Посмотреть пример',()=>window.open('http://localhost:3000/chibi#test','_blank','width=1280,height=720')]]){const b=document.createElement('button');b.textContent=t;b.onclick=()=>f(b);box.append(b)}
+sec.append(box);api(null).then(c=>{for(const k in I)I[k].type==='checkbox'?I[k].checked=c[k]:I[k].value=c[k]})}</script>
