@@ -74,7 +74,7 @@ for(const [k,p] of [['name','Название'],['price','Цена'],['text','Т
 const x=document.createElement('button');x.textContent='Удалить';x.onclick=()=>d.remove();x.addEventListener('click',()=>$('save').click());const test=document.createElement('button');test.textContent='Проверить в OBS';
 test.onclick=async()=>{const reward=Object.fromEntries([...d.querySelectorAll('input')].map(i=>[i.dataset.k,i.value]));$('ok').textContent=await(await post({test:reward})).text()};const ed=document.createElement('button');ed.textContent='Настроить на экране';ed.onclick=()=>edit(d);const halt=document.createElement('button');halt.textContent='⏹';halt.title='Остановить эту награду';halt.onclick=()=>{const v=k=>d.querySelector('[data-k='+k+']').value.trim();post({drop2:{name:v('name'),image:v('image')}})};d.append(ed,test,halt,x);$('list').append(d)}
 fetch('/api').then(r=>r.json()).then(d=>{for(const k in names){const l=document.createElement('label');l.textContent=names[k];const i=document.createElement('input');i.type='number';i.id=k;i.value=d.settings[k];l.append(i);$('set').append(l)}d.rewards.forEach(row);$('ver').textContent=d.version;document.title='Twitch Bot '+d.version;const tag=document.createElement('b');tag.textContent='v'+d.version;document.querySelector('nav')?.append(tag);
-for(const [k,t] of Object.entries({help:'Список команд',bet:'Ставка на аукционе',predict:'Прогноз',points:'Мои баллы',bonus:'Бонус',rewards:'Список наград',buy:'Купить награду',order:'Заказ музыки',song:'Что играет',queue:'Очередь',skip:'Скип',volume:'Громкость',give:'Дать баллы'})){const l=document.createElement('label');l.textContent=t;const i=document.createElement('input');i.dataset.c=k;i.value=d.commands[k];l.append(i);const on=document.createElement('input');on.type='checkbox';on.dataset.off=k;on.checked=!d.off[k];on.title='Включена';l.prepend(on);$('cmds').append(l)}
+for(const [k,t] of Object.entries({help:'Список команд',bet:'Ставка на аукционе',predict:'Прогноз',points:'Мои баллы',bonus:'Бонус',rewards:'Список наград',buy:'Купить награду',order:'Заказ музыки',song:'Что играет',queue:'Очередь',skip:'Скип',volume:'Громкость',streak:'Моя серия',role:'Моя роль',ach:'Мои ачивки',give:'Дать баллы'})){const l=document.createElement('label');l.textContent=t;const i=document.createElement('input');i.dataset.c=k;i.value=d.commands[k];l.append(i);const on=document.createElement('input');on.type='checkbox';on.dataset.off=k;on.checked=!d.off[k];on.title='Включена';l.prepend(on);$('cmds').append(l)}
 d.own.forEach(ownRow);d.widgets.forEach(widgetRow);$('black').value=d.black.join('\n');$('channel').value=d.channel;$('botName').value=d.botName});
 function list(id,a){$(id).replaceChildren(...a.map(t=>{const e=document.createElement('div');e.textContent=t;return e}))}
 async function refresh(){const d=await(await fetch('/api')).json();$('status').textContent=d.status;
@@ -466,11 +466,11 @@ new EventSource('/events').addEventListener('message',e=>{const d=JSON.parse(e.d
 #wires path{fill:none;stroke:#fff;stroke-width:3;cursor:pointer}.node{position:absolute;width:230px;border-radius:10px;background:#23232e;color:#eee;box-shadow:0 4px 14px #0008}.node header{padding:6px 10px;border-radius:10px 10px 0 0;cursor:move;touch-action:none;display:flex;justify-content:space-between;background:#b33a3a}.node.do header{background:#2b6cd4}
 .node>div{padding:8px;display:grid;gap:6px}.node select,.node input{width:100%;box-sizing:border-box;background:#111;color:#eee}.port{position:absolute;top:8px;right:-9px;width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid #b33a3a;cursor:crosshair;touch-action:none}.node.do .port{left:-9px;border-color:#2b6cd4;pointer-events:none}</style>
 <script>{
-const W={scene:'Открыта сцена',shown:'Источник показан',hidden:'Источник скрыт',start:'Стрим начался',stop:'Стрим закончился'},D={chat:'Написать в чат',scene:'Переключить сцену',show:'Показать источник',hide:'Скрыть источник',reward:'Показать награду',won:'Включить виджет',woff:'Выключить виджет',wtog:'Переключить виджет',wait:'⏱ Задержка'};
-let g={nodes:[],links:[]},lists={scene:[],source:[],reward:[],widget:[]},drag=null;
+const W={scene:'Открыта сцена',shown:'Источник показан',hidden:'Источник скрыт',start:'Стрим начался',stop:'Стрим закончился',cmd:'Команда в чате'},D={chat:'Написать в чат',scene:'Переключить сцену',show:'Показать источник',hide:'Скрыть источник',reward:'Показать награду',won:'Включить виджет',woff:'Выключить виджет',wtog:'Переключить виджет',wait:'⏱ Задержка'};
+let g={nodes:[],links:[]},lists={scene:[],source:[],reward:[],widget:[],cmd:[]},drag=null;
 const NS='http://www.w3.org/2000/svg',box=$('graph'),svg=$('wires');
-const need=n=>n.when?({scene:'scene',shown:'source',hidden:'source'})[n.type]:({chat:'text',scene:'scene',show:'source',hide:'source',reward:'reward',won:'widget',woff:'widget',wtog:'widget',wait:'num'})[n.type];
-const whenText=n=>({scene:'сцена '+n.arg,shown:`источник ${n.arg} показан`,hidden:`источник ${n.arg} скрыт`,start:'стрим начался',stop:'стрим закончился'})[n.type];
+const need=n=>n.when?({scene:'scene',shown:'source',hidden:'source',cmd:'cmd'})[n.type]:({chat:'text',scene:'scene',show:'source',hide:'source',reward:'reward',won:'widget',woff:'widget',wtog:'widget',wait:'num'})[n.type];
+const whenText=n=>({scene:'сцена '+n.arg,shown:`источник ${n.arg} показан`,hidden:`источник ${n.arg} скрыт`,start:'стрим начался',stop:'стрим закончился',cmd:'команда '+n.arg})[n.type];
 const doText=n=>({chat:'чат '+n.arg,scene:'сцена '+n.arg,show:`источник ${n.arg} показать`,hide:`источник ${n.arg} скрыть`,reward:'награда '+n.arg,won:`виджет ${n.arg} вкл`,woff:`виджет ${n.arg} выкл`,wtog:`виджет ${n.arg} переключить`,wait:'задержка '+n.arg})[n.type];
 function save(){for(const n of g.nodes)n.cmd=n.when?whenText(n):doText(n);post({live:{graph:g,obsRules:''}})}
 function path(x1,y1,x2,y2){const p=document.createElementNS(NS,'path');p.setAttribute('d',`M${x1} ${y1} C${x1+80} ${y1},${x2-80} ${y2},${x2} ${y2}`);svg.append(p);return p}
@@ -489,8 +489,9 @@ box.append(d)}
 function render(){box.querySelectorAll('.node').forEach(e=>e.remove());g.nodes.forEach(node);wires()}
 function add(when){const count=g.nodes.filter(n=>!!n.when===when).length;g.nodes.push({id:Date.now(),when,type:when?'scene':'chat',arg:'',x:when?30:420,y:20+count%5*150});render();save()}
 $('nwhen').onclick=()=>add(true);$('ndo').onclick=()=>add(false);
-async function options(){const d=await(await fetch('/api')).json();lists.reward=d.rewards.map(r=>r.name);lists.widget=d.widgets.map(w=>w.name);
+async function options(){const d=await(await fetch('/api')).json();lists.cmd=d.own.map(o=>'!'+o.name.replace(/^!+/,'').toLowerCase());lists.reward=d.rewards.map(r=>r.name);lists.widget=d.widgets.map(w=>w.name);
 try{const r=await fetch('/obs?scene=');if(r.ok){const t=await r.json();lists.scene=t.scenes;const all=await Promise.all(t.scenes.map(async s=>(await(await fetch('/obs?scene='+encodeURIComponent(s))).json()).items.map(i=>i.name)));lists.source=[...new Set(all.flat())]}}catch{}return d}
+window.actRefresh=async()=>{await options();render()};
 options().then(d=>{if(!d.live){$('orbox').hidden=true;return}g=d.live.graph||g;for(const n of [...g.nodes])if(n.delay){const w={id:n.id+1,type:'wait',arg:n.delay,x:n.x,y:n.y+120};for(const l of g.links)if(l[1]===n.id)l[1]=w.id;g.links.push([w.id,n.id]);g.nodes.push(w);delete n.delay}render();if(g.nodes.length)save()});
 box.closest('section').addEventListener('pointerenter',()=>options().then(()=>{if(!document.activeElement?.closest('#graph'))render()}))}</script>
 <script>new EventSource('/events').addEventListener('message',e=>{const d=JSON.parse(e.data);if(d.type!=='state')return;
@@ -586,3 +587,13 @@ for(const [k,t] of [['out','Нарезки'],['vod','Скачанные стри
 for(const [v,t] of [['big','Большой (видео YouTube)'],['small','Маленький (обложка из сервиса)']])sel.add(new Option(t,v));
 const send=v=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerMode:v})}).then(r=>r.text());
 sel.onchange=()=>send(sel.value);send(null).then(v=>sel.value=v);l.append('Плеер на стриме ',sel);document.getElementById('now').closest('section').append(l)}</script>
+<dialog id="acts"><h3>События и действия команд</h3><p>Событие «Команда в чате» соедини с действием. Новую команду сначала сохрани кнопкой «Сохранить всё».</p><div></div><button>Закрыть</button></dialog>
+<dialog id="reps"><h3>Ответы бота</h3><p>Пусто = обычный ответ. Можно вставить {ответ} (обычный ответ), {ник}, {баллы}, {серия}.</p><div></div><button>Сохранить и закрыть</button></dialog>
+<script>{const api=v=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)});
+const sec=document.getElementById('own').closest('section'),add=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;sec.append(b)};
+const acts=document.getElementById('acts'),reps=document.getElementById('reps'),box=document.getElementById('orbox'),home=box.parentNode,next=box.nextSibling;
+add('⚡ События и действия',async()=>{acts.querySelector('div').append(box);acts.showModal();await window.actRefresh?.()});
+acts.querySelector('button').onclick=()=>acts.close();acts.onclose=()=>home.insertBefore(box,next);
+add('✏️ Ответы бота',async()=>{const d=await(await api({replies:null})).json(),el=reps.querySelector('div');el.replaceChildren();
+for(const k in d.keys){const l=document.createElement('label'),i=document.createElement('input');i.dataset.k=k;i.value=d.replies[k]||'';i.placeholder='{ответ}';i.style.width='100%';l.style.display='block';l.append(d.keys[k],i);el.append(l)}reps.showModal()});
+reps.querySelector('button').onclick=async()=>{const r={};for(const i of reps.querySelectorAll('input'))if(i.value.trim())r[i.dataset.k]=i.value.trim();await api({replies:r});reps.close()}}</script>

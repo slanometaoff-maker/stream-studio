@@ -7,7 +7,7 @@ const FILE=path.join(DIR,'data.json');
 {const copy=path.join(DIR,`data.before-${require('./package.json').version}.json`);if(fs.existsSync(FILE)&&!fs.existsSync(copy))fs.copyFileSync(FILE,copy);}
 let db={users:{},rewards:[],settings:{per:10,minutes:5,bonus:50,bonusMinutes:15,songPrice:50,volume:30}};
 if(fs.existsSync(FILE))db=JSON.parse(fs.readFileSync(FILE,'utf8'));
-const DEF={help:'!команды',points:'!баллы',bonus:'!бонус',rewards:'!награды',buy:'!купить',order:'!заказ',song:'!песня',queue:'!очередь',skip:'!скип',volume:'!громкость',give:'!дать',bet:'!ставка',predict:'!прогноз'};
+const DEF={help:'!команды',points:'!баллы',bonus:'!бонус',rewards:'!награды',buy:'!купить',order:'!заказ',song:'!песня',queue:'!очередь',skip:'!скип',volume:'!громкость',streak:'!серия',role:'!роль',ach:'!ачивки',give:'!дать',bet:'!ставка',predict:'!прогноз'};
 db.commands={...DEF,...db.commands};
 const words=k=>db.commands[k].toLowerCase().split(/[\s,]+/).filter(Boolean).map(w=>'!'+w.replace(/^!+/,'')),c=k=>words(k)[0];
 const EN="qwertyuiop[]asdfghjkl;'zxcvbnm,.`",RU='йцукенгшщзхъфывапролджэячсмитьбюё';
@@ -35,7 +35,9 @@ const send=(type,data)=>clients.forEach(r=>r.write(`data: ${JSON.stringify({type
 const sync=()=>send('state',{fxVol:db.fxVol??100,fxOff:!!db.fxOff,widgets:db.widgets,ver:VER,player:db.player||'big',current,queue,paused,rate,volume:db.settings.volume,...(current&&{current:{...current,title:mask(current.title)}})});
 const {AsyncLocalStorage}=require('async_hooks'),local=new AsyncLocalStorage();
 const chat=[],line=(who,text)=>{chat.push({who,text:mask(text)});send('chat',{who,text:mask(text)});if(chat.length>100)chat.shift();};
-const say=t=>{line('Бот',t);if(!local.getStore())client?.say(channel,t)?.catch(console.error);};
+let ctx=null; // кому и на какую команду сейчас отвечаем
+const custom=t=>{const tpl=ctx&&db.replies?.[ctx.key];if(!tpl)return t;const u=db.users[ctx.name]||{},v={ответ:t,ник:ctx.name,баллы:u.points||0,серия:(u.streak||0)+(u.adj||0)};return tpl.replace(/\{(ответ|ник|баллы|серия)\}/g,(m,k)=>v[k]);};
+const say=t=>{t=custom(t);line('Бот',t);if(!local.getStore())client?.say(channel,t)?.catch(console.error);};
 const find=t=>db.rewards.find(r=>variants(t.trim()).includes(r.name.trim().toLowerCase()));
 function buy(name,r){
   const u=user(name),cost=free(name)?0:r.price;
@@ -78,7 +80,8 @@ async function order(name,link){
 const on=f=>db.features?.[f]!==false;
 const GROUP={points:'points',bonus:'points',rewards:'points',buy:'points',give:'points',bet:'auction',predict:'predict',order:'music',song:'music',queue:'music',skip:'music',volume:'music'};
 const allowed=g=>on(g)&&(!['auction','predict','games'].includes(g)||on('points'));
-function onMessage(ch,tags,msg,self){
+function onMessage(...a){try{return handle(...a);}finally{ctx=null;}}
+function handle(ch,tags,msg,self){
   if(self)return;
   if(tags['source-room-id']&&tags['source-room-id']!==tags['room-id'])return; // зритель из коллаба
   const name=tags.username,[cmd,...args]=msg.trim().split(/\s+/);
@@ -92,6 +95,9 @@ function onMessage(ch,tags,msg,self){
   if(Object.keys(DEF).some(k=>!db.off[k]&&words(k).some(w=>typed.includes(w)))||db.own.some(o=>typed.includes('!'+o.name.toLowerCase().replace(/^!+/,'')))||(cmd.startsWith('!')&&find(msg.trim().slice(1))))x.cmd++;
   const fk=Object.keys(DEF).find(k=>words(k).some(w=>typed.includes(w)))||(typed.includes('!заказать')?'order':typed.includes('!награда')?'rewards':null);
   if(fk&&GROUP[fk]&&!allowed(GROUP[fk]))return;
+  if(fk)ctx={key:fk,name};
+  if(typed.includes('!игры'))ctx={key:'games',name};
+  if(typed.includes('!игры')&&!(db.fun.on&&allowed('games')))return say('Игры сейчас выключены');
   if(!on('points')&&cmd.startsWith('!')&&find(msg.trim().slice(1)))return;
   if(extra(name,typed,args))return;
   if(allowed('games')&&casino(name,typed,args))return;
@@ -102,7 +108,10 @@ function onMessage(ch,tags,msg,self){
   if(key&&db.off[key])return;
   if(cooling((key||typed[0])+':'+name,cdFor(key?c(key):typed[0]),name))return;
   switch(key){
-    case 'help':return say([['points'],['bonus'],['rewards'],['buy',' название'],['order',' название или ссылка'],['song'],['queue'],['skip'],['bet',' баллы игра'],['predict',' номер баллы']].filter(([k])=>!db.off[k]).map(([k,x])=>c(k)+(x||'')).concat(db.own.map(o=>o.name)).join(', '));
+    case 'streak':return say(`@${name}, твоя серия: ${(u.streak||0)+(u.adj||0)}`);
+    case 'role':return say(`@${name}, твои роли: ${(u.roles||[]).filter(r=>!r.until||r.until>Date.now()).map(r=>r.name).join(', ')||'пока нет'}`);
+    case 'ach':return say(`@${name}, твои ачивки: ${(u.ach||[]).join(', ')||'пока нет'}`);
+    case 'help':return say([['points'],['bonus'],['rewards'],['buy',' название'],['order',' название или ссылка'],['song'],['queue'],['skip'],['bet',' баллы игра'],['predict',' номер баллы']].filter(([k])=>!db.off[k]).map(([k,x])=>c(k)+(x||'')).concat([c('streak'),c('role'),c('ach')],db.fun.on&&allowed('games')?['!игры']:[],db.own.map(o=>o.name)).join(', '));
     case 'points':return say(`@${name}, у тебя ${u.points} баллов`);
     case 'bonus':{
       const wait=u.bonusAt+s.bonusMinutes*60000-Date.now();
@@ -200,6 +209,7 @@ const handler=(req,res)=>{
         const d=JSON.parse(body);
         if(req.mod)filterMod(d,req.mod);
         if(d.features){if(!req.mod){db.features={...db.features,...d.features};save();}return res.end(JSON.stringify(db.features||{}));}
+        if(d.replies!==undefined){if(!req.mod&&d.replies){db.replies=d.replies;save();}return res.end(JSON.stringify({replies:db.replies||{},keys:Object.fromEntries([...Object.keys(DEF),'games'].map(k=>[k,k==='games'?'!игры':c(k)]))}));}
         if(d.playerMode!==undefined){if(!req.mod&&['big','small'].includes(d.playerMode)){db.player=d.playerMode;save();sync();}return res.end(db.player||'big');}
         if(d.open)return res.end(!req.mod&&global.openFolder?global.openFolder(d.open):'Только в приложении');
         if(d.layout!==undefined){if(!req.mod){db.layout=String(d.layout).slice(0,5000);save();}return res.end('ok');}
@@ -475,7 +485,8 @@ function runOwn(o,name,args,boss){
   const key='cmd:'+o.name.toLowerCase();
   const text=o.list&&!o.reply.includes('{список}')?o.reply+' {список}':o.reply;
   db.lists=[...(db.lists||[]).filter(l=>l.name!=='список'),{name:'список',items:o.list||''}];
-  say(fill(text,name,args,key));save();
+  if(text.trim())say(fill(text,name,args,key));save();
+  trigger('команда !'+o.name.toLowerCase().replace(/^!+/,''));
 }
 
 // Присутствие в чате: серии и чистка списка
