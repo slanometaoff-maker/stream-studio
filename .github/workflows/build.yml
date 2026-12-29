@@ -1,10 +1,9 @@
 name: build
 on:
   push:
-    branches: [main]
-  workflow_dispatch:
+    branches: [stream-studio-next]
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
     runs-on: windows-latest
@@ -25,10 +24,12 @@ jobs:
         shell: pwsh
       - name: Сборка нарезок
         run: python -m PyInstaller --noconfirm --clean --distpath clips/dist --workpath clips/buildtmp clips/build/narezki.spec
-      - name: Сборка приложения и публикация
+      - name: Тесты и тестовая сборка (без публикации)
         run: |
           npm install
-          npm version 9.0.${{ github.run_number }} --no-git-tag-version
-          npm run release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          npm test
+          npm run dist -- -c.productName=StreamStudioTest -c.extraMetadata.productName=StreamStudioTest -c.extraMetadata.version=9.1.0 -c.appId=local.twitchbot.test -c.nsis.shortcutName=StreamStudioTest -c.publish.owner=slanometaoff-maker -c.publish.repo=stream-studio
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StreamStudio-TEST
+          path: dist/*.exe

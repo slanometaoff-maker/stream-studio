@@ -10,7 +10,9 @@ if not exist .venv "%PY%" -m venv .venv || goto err
 curl -L -f -o clips\build\yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp || goto err
 .venv\Scripts\python -m PyInstaller --noconfirm --clean --distpath clips\dist --workpath clips\buildtmp clips\build\narezki.spec || goto err
 call npm install || goto err
-call npm run dist -- -c.extraMetadata.version=9.0.0 -c.publish.owner=slanometaoff-maker -c.publish.repo=stream-studio || goto err
+call npm test || goto err
+call npm run dist -- -c.productName=StreamStudioTest -c.extraMetadata.productName=StreamStudioTest -c.extraMetadata.version=9.1.0 -c.appId=local.twitchbot.test -c.nsis.shortcutName=StreamStudioTest -c.publish.owner=slanometaoff-maker -c.publish.repo=stream-studio || goto err
+if not exist "%APPDATA%\TwitchBotTest" if exist "%APPDATA%\TwitchBot" robocopy "%APPDATA%\TwitchBot" "%APPDATA%\TwitchBotTest" data.json config.json >nul
 echo ГОТОВО: тестовый установщик в папке dist. Никуда не отправлено.
 explorer dist
 pause

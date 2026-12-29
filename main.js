@@ -1,5 +1,6 @@
 const {app,BrowserWindow,dialog,screen,shell}=require('electron');
-app.setPath('userData',require('path').join(app.getPath('appData'),'TwitchBot'));
+const TEST=app.getName()==='StreamStudioTest'; // тестовая сборка живёт отдельно и не трогает рабочие данные
+app.setPath('userData',require('path').join(app.getPath('appData'),TEST?'TwitchBotTest':'TwitchBot'));
 if(!app.requestSingleInstanceLock())app.quit();
 else{
   let win,clips=null,manual=false,ready=false;
@@ -45,7 +46,7 @@ else{
     updater.quitAndInstall();
   }
   function setupUpdates(){
-    if(!app.isPackaged)return;
+    if(!app.isPackaged||TEST)return;
     updater=require('electron-updater').autoUpdater;
     updater.on('update-not-available',()=>{if(manual)box('У тебя последняя версия.');manual=false;});
     updater.on('update-available',i=>{if(manual)box(`Есть версия ${i.version}. Скачиваю, потом спрошу про установку.`);manual=false;});
@@ -61,7 +62,8 @@ else{
 
   app.whenReady().then(()=>{
     process.env.BOT_DIR=app.getPath('userData');
-    process.on('uncaughtException',e=>dialog.showErrorBox('Ошибка',e.code==='EADDRINUSE'?'Уже запущен старый бот. Перезагрузи компьютер и открой только это приложение.':e.message));
+    const store=require('./storage')(app.getPath('userData'));global.restartApp=()=>{app.relaunch();app.quit();};
+    process.on('uncaughtException',e=>store.log('сбой приложения',e)||dialog.showErrorBox('Ошибка',e.code==='EADDRINUSE'?'Уже запущен старый бот. Перезагрузи компьютер и открой только это приложение.':e.message));
     process.env.TMI=require.resolve('tmi.js');
     require('./bot.js');
     win=new BrowserWindow({width:1280,height:900,title:'Стрим Студия',autoHideMenuBar:true});
@@ -72,7 +74,7 @@ else{
     setupUpdates();
     if(app.isPackaged){
       const icon=path.join(process.resourcesPath,'icon.ico');win.setIcon(icon);
-      try{shell.writeShortcutLink(path.join(app.getPath('desktop'),'Стрим Студия.lnk'),'create',{target:process.execPath,icon,iconIndex:0});}catch(e){console.log(e.message)}
+      try{shell.writeShortcutLink(path.join(app.getPath('desktop'),TEST?'Стрим Студия ТЕСТ.lnk':'Стрим Студия.lnk'),'create',{target:process.execPath,icon,iconIndex:0});}catch(e){console.log(e.message)}
     }
   });
   app.on('window-all-closed',()=>app.quit());

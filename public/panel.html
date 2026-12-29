@@ -566,7 +566,7 @@ tick();setInterval(tick,1000)}</script>
 <button onclick="this.closest('dialog').close()">Понятно</button>
 </dialog>
 <script>{const h=document.getElementById('help'),b=document.createElement('button');b.textContent='❓ Как пользоваться';b.onclick=()=>h.showModal();document.getElementById('home').append(b);
-}</script>
+if(location.hostname==='localhost'&&!localStorage.helpSeen&&!location.hash.includes('access_token')){localStorage.helpSeen=1;h.showModal()}}</script>
 <script>{const b=document.createElement('button');b.textContent='💬 Помощь, поломка или идея';
 b.onclick=()=>window.open('https://github.com/slanometaoff-maker/stream-studio/issues/new?title='+encodeURIComponent('Помощь / поломка / идея: ')+'&body='+encodeURIComponent('Опиши, что случилось или что добавить. Это сообщение увидят все, не пиши пароли и токены.'));
 document.getElementById('home').append(b)}</script>
@@ -622,4 +622,4 @@ const i=d.names.indexOf(d.target),[a,b]=secs[i];go.disabled=true;win.textContent
 angle=Math.ceil(angle/360)*360+360*Math.max(3,Math.round(d.sec))-(a+(b-a)*(.15+Math.random()*.7));w.offsetWidth;w.style.transition=`transform ${d.sec}s cubic-bezier(.15,.7,.1,1)`;w.style.transform=`rotate(${angle}deg)`;
 timer=setTimeout(()=>{if(d.win){win.textContent='🏆 Победил: '+d.win;go.disabled=false;bar.hidden=true}else{win.textContent='💀 Выбывает: '+d.target;rows[i].className='gone';go.disabled=false}},d.sec*1000+300)};
 document.getElementById('rtest').addEventListener('click',()=>bar.hidden=true)}</script>
-<script src="/setup.js"></script>
+<script src="/backup.js"></script>

@@ -5,8 +5,8 @@
   "twitchClientId": "",
   "main": "main.js",
   "scripts": {
-    "dist": "electron-builder --win --publish never",
-    "release": "electron-builder --win --publish always"
+    "test": "node --test tests/storage.test.js tests/bot.test.js",
+    "dist": "electron-builder --win --publish never"
   },
   "dependencies": {
     "tmi.js": "1.8.5",
