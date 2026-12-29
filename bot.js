@@ -32,7 +32,7 @@ let paused=false,rate=1;
 let queue=[],current=null,nextId=1,clients=[];
 const active=new Map();
 const send=(type,data)=>clients.forEach(r=>r.write(`data: ${JSON.stringify({type,...data})}\n\n`));
-const sync=()=>send('state',{fxVol:db.fxVol??100,fxOff:!!db.fxOff,widgets:db.widgets,ver:VER,current,queue,paused,rate,volume:db.settings.volume,...(current&&{current:{...current,title:mask(current.title)}})});
+const sync=()=>send('state',{fxVol:db.fxVol??100,fxOff:!!db.fxOff,widgets:db.widgets,ver:VER,player:db.player||'big',current,queue,paused,rate,volume:db.settings.volume,...(current&&{current:{...current,title:mask(current.title)}})});
 const {AsyncLocalStorage}=require('async_hooks'),local=new AsyncLocalStorage();
 const chat=[],line=(who,text)=>{chat.push({who,text:mask(text)});send('chat',{who,text:mask(text)});if(chat.length>100)chat.shift();};
 const say=t=>{line('Бот',t);if(!local.getStore())client?.say(channel,t)?.catch(console.error);};
@@ -69,7 +69,7 @@ async function order(name,link){
     if(!r.ok)throw 0;
     const title=(await r.json()).title;
     if(banned(id,title)){u.points+=price;why({title,by:name},'запрещённые слова в названии',badWords(id,title));return say(`@${name}, баллы вернул`);}
-    queue.push({id:nextId++,video:id,title,by:name,price});ev(name,'song',`Трек: ${title}`);log(`${name} заказал «${title}» за ${price}`,{user:name,cost:price,track:nextId-1});
+    queue.push({id:nextId++,video:id,title,by:name,price,...info.get(link)});ev(name,'song',`Трек: ${title}`);log(`${name} заказал «${title}» за ${price}`,{user:name,cost:price,track:nextId-1});
   }catch{u.points+=price;save();return say(`@${name}, трек не нашёлся или недоступен, баллы вернул`);}
   save();say(`@${name}, трек в очереди №${queue.length}`);
   if(!current)next();else sync();
@@ -200,6 +200,7 @@ const handler=(req,res)=>{
         const d=JSON.parse(body);
         if(req.mod)filterMod(d,req.mod);
         if(d.features){if(!req.mod){db.features={...db.features,...d.features};save();}return res.end(JSON.stringify(db.features||{}));}
+        if(d.playerMode!==undefined){if(!req.mod&&['big','small'].includes(d.playerMode)){db.player=d.playerMode;save();sync();}return res.end(db.player||'big');}
         if(d.open)return res.end(!req.mod&&global.openFolder?global.openFolder(d.open):'Только в приложении');
         if(d.layout!==undefined){if(!req.mod){db.layout=String(d.layout).slice(0,5000);save();}return res.end('ok');}
         if(d.theme!==undefined){if(!req.mod)global.clipsTheme=d.theme;return res.end('ok');}
@@ -510,19 +511,22 @@ db.own=db.own.filter(o=>!o.gone);
 // Очередь и озвучка чата (голоса Windows)
 function drop(id){const h=db.history.find(x=>x.track===id);if(h)refund(h.id);queue=queue.filter(t=>t.id!==id);sync();}
 // Ссылки других сервисов: берём название и ищем на YouTube
+const info=new Map(); // ссылка -> сервис и обложка
 async function linkTitle(text){
   let url;try{url=new URL(text.trim());}catch{return text;}
   const host=url.hostname.replace(/^(www|m|on|open)\./,'');
   if(!/^(spotify\.com|music\.yandex\.(ru|com|by|kz)|vk\.(com|ru)|soundcloud\.com)$/.test(host))return text;
   url.protocol='https:';
-  let title;
-  if(url.hostname==='soundcloud.com')title=(await(await fetch('https://soundcloud.com/oembed?format=json&url='+encodeURIComponent(url))).json()).title;
+  let title,cover;
+  const source=/spotify/.test(host)?'Spotify':/yandex/.test(host)?'Яндекс.Музыка':/soundcloud/.test(host)?'SoundCloud':'VK Музыка';
+  if(url.hostname==='soundcloud.com'){const j=await(await fetch('https://soundcloud.com/oembed?format=json&url='+encodeURIComponent(url))).json();title=j.title;cover=j.thumbnail_url;}
   else{
     const html=await(await fetch(url,{headers:{'User-Agent':'facebookexternalhit/1.1','Accept-Language':'ru'}})).text();
     const og=k=>html.match(new RegExp('property="og:'+k+'" content="([^"]*)"'))?.[1];
-    title=og('title');if(title&&host==='spotify.com')title+=' '+(og('description')||'').split('·')[0];
+    title=og('title');cover=og('image')?.replace('%%','400x400').replace(/^\/\//,'https://').replace(/&amp;/g,'&');if(title&&host==='spotify.com')title+=' '+(og('description')||'').split('·')[0];
   }
   if(!title||/captcha|вконтакте|^vk\b|web player|not found|^яндекс[ .]музыка/i.test(title))throw new Error('нет названия');
+  info.set(text,{source,cover});
   return title.replace(/&amp;/g,'&').replace(/&#0?39;|&#x27;/g,"'").replace(/&quot;/g,'"');
 }
 
@@ -778,7 +782,7 @@ async function addTrack(text,now){
     if(!r?.ok)return 'Трек не нашёлся или недоступен';
     const title=(await r.json()).title;
     if(banned(id,title))return 'Этот трек в чёрном списке';
-    const t={id:nextId++,video:id,title,by:'стример',price:0,quiet:true};
+    const t={id:nextId++,video:id,title,by:'стример',price:0,quiet:true,...info.get(text)};
     now?queue.unshift(t):queue.push(t);
     if(now||!current)next();else sync();
     return (now?'Играет: ':'В очереди: ')+mask(title);

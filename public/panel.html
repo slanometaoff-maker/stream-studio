@@ -568,9 +568,6 @@ if(location.hostname==='localhost'&&!localStorage.helpSeen&&!location.hash.inclu
 <script>{const b=document.createElement('button');b.textContent='💬 Помощь, поломка или идея';
 b.onclick=()=>window.open('https://github.com/slanometaoff-maker/stream-studio/issues/new?title='+encodeURIComponent('Помощь / поломка / идея: ')+'&body='+encodeURIComponent('Опиши, что случилось или что добавить. Это сообщение увидят все, не пиши пароли и токены.'));
 document.getElementById('home').append(b)}</script>
-<script>{const b=document.createElement('button');b.textContent='Скопировать ссылку маленького плеера';
-b.onclick=()=>{navigator.clipboard.writeText('http://localhost:3000/music#mini');b.textContent='Скопировано: маленький плеер'};
-document.getElementById('now').closest('section').append(b)}</script>
 <dialog id="feat"><h3>Функции</h3><p>Сними галочку, чтобы отключить. Включить можно в любой момент.</p><div></div><button onclick="this.closest('dialog').close()">Готово</button></dialog>
 <script>{const L={clips:['Нарезки'],points:['Баллы','Баллы и цены','Свои награды','Баллы зрителей','Аукцион','Прогнозы','Игры'],raffle:['Розыгрыш'],auction:['Аукцион'],predict:['Прогнозы'],games:['Игры'],streakmsg:['Сообщения о сериях в чат'],music:['Музыка'],obs:['OBS']};
 const home=document.getElementById('home'),dlg=document.getElementById('feat'),btn=document.createElement('button');let F={};
@@ -584,4 +581,8 @@ send({}).then(v=>{F=v;for(const i of dlg.querySelectorAll('input'))i.checked=F[i
 <script>{const dlg=document.getElementById('dirs'),btn=document.createElement('button');btn.textContent='📁 Папки';btn.onclick=()=>dlg.showModal();document.getElementById('home').append(btn);
 const add=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;return b};
 for(const [k,t] of [['out','Нарезки'],['vod','Скачанные стримы'],['data','Настройки и баллы'],['app','Приложение']])dlg.querySelector('.r').append(add(t,async()=>{const r=await(await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({open:k})})).text();if(r!=='ok')alert(r)}));
-document.getElementById('now').closest('section').append(add('Ссылка плеера-карточки',function(){navigator.clipboard.writeText('http://localhost:3000/music#card');this.textContent='Скопировано: карточка'}))}</script>
+}</script>
+<script>{const sel=document.createElement('select'),l=document.createElement('label');
+for(const [v,t] of [['big','Большой (видео YouTube)'],['small','Маленький (обложка из сервиса)']])sel.add(new Option(t,v));
+const send=v=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({playerMode:v})}).then(r=>r.text());
+sel.onchange=()=>send(sel.value);send(null).then(v=>sel.value=v);l.append('Плеер на стриме ',sel);document.getElementById('now').closest('section').append(l)}</script>
