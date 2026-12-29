@@ -19,7 +19,7 @@ if(!cache[u]||Date.now()-cache[u].t>ttl)cache[u]={t:Date.now(),p:real(u)};return
 <div class="r"><button id="gstart">Старт</button><button id="gend">Завершить сейчас</button><button id="gcancel">Отменить и вернуть баллы</button></div><div id="ginfo"></div>
 <h2>Розыгрыш</h2><p>Зрители пишут ! и твоё слово (например !120). Участие бесплатное, победителя выбирает рулетка.</p>
 <div class="r"><input id="gword" placeholder="Слово, напр. 120"><span class="time">⏱ <input id="rs" type="number" min="0" placeholder="00"> сек : <input id="rm" type="number" min="0" placeholder="00"> мин : <input id="rh" type="number" min="0" placeholder="00"> ч</span><button id="rstart">Начать розыгрыш</button></div>
-<div class="r"><button id="rend">Крутить рулетку сейчас</button><button id="rcancel">Отменить</button><button id="rtest">🎡 Проверить колесо</button></div><div id="rinfo"></div>
+<div class="r"><button id="rend">Закончить / открыть колесо</button><button id="rcancel">Отменить</button><button id="rtest">🎡 Проверить колесо</button></div><div id="rinfo"></div>
 <h2>Прогнозы</h2><div class="r"><input id="ptitle" placeholder="Вопрос: выиграю за 20 минут?"><input id="popts" placeholder="Варианты через запятую" value="Да, Нет"><input id="psec" type="number" placeholder="Секунд на ставки"><button id="pstart">Запустить</button></div><div id="pinfo" class="r"></div>
 <h2>Серии</h2><label>Тема <select id="theme"></select></label><div id="streaks"></div><h3>Серии зрителей</h3><div class="r"><select id="sname"></select><button data-a="1">+1</button><button data-a="-1">−1</button><input id="sval" type="number" placeholder="Число"><button id="sset">Выдать</button><button id="sback">Вернуть серию</button></div><div id="sinfo"></div><h3>Поправки статистики</h3><p>Баллы меняются на вкладке «Баллы зрителей».</p><div class="r"><select id="fname"></select><select id="fkey"></select><input id="fval" type="number" placeholder="Новое значение"><button id="fset">Исправить</button></div>
 <h2>Мои виджеты</h2><p>Картинка, гифка или видео, которые постоянно висят на стриме, пока стоит галочка. Показываются в том же источнике /widget.</p><div id="widgets"></div><button id="addw">Добавить виджет</button>
@@ -161,6 +161,7 @@ $('rstart').onclick=()=>post({game:{start:'raffle',word:$('gword').value,seconds
 $('rend').onclick=()=>post({game:{stop:'end'}});$('rcancel').onclick=()=>post({game:{stop:'cancel'}});
 const wait=s=>new Promise(r=>setTimeout(r,s*1000));let turn=0;
 async function roulette(d){
+if(d.manual)return window.manualWheel(d);
 const w=$('wheel'),sum=d.weights.reduce((a,b)=>a+b,0);let at=0;
 const sec=d.weights.map(v=>{const from=at;at+=v/sum*360;return[from,at]});
 const col=i=>`hsl(${(i*137+(+localStorage.hue||0))%360} 75% 55%)`;
@@ -533,7 +534,7 @@ async function tick(){const off=(await(await fetch('/api')).json()).fxOff;for(co
 <style>#clock{font-size:64px;font-weight:800;text-align:center;font-variant-numeric:tabular-nums}#lots input{width:90px}#ginfo{display:none}</style>
 <script>{
 const l=document.createElement('label');l.textContent='🔊 Общая громкость наград и виджетов';const v=document.createElement('input');v.type='range';v.max=100;v.onchange=()=>post({fxVol:+v.value});l.append(v);$('list').before(l);
-const box=document.createElement('div');$('ginfo').before(box);$('gend').textContent='🎡 Крутить колесо';
+const box=document.createElement('div');$('ginfo').before(box);$('gend').textContent='🎡 Открыть колесо';
 box.innerHTML='<div id="clock">00:00</div><div class="r"><button data-s="pause">⏯ Пауза</button><button data-s="60">+1 мин</button><button data-s="30">+30 с</button><button data-s="-30">−30 с</button><label>Продлевать при новом лидере, сек <input id="ext" type="number" style="width:70px"></label></div><div class="r"><input id="lname" placeholder="Название лота"><input id="lsum" type="number" placeholder="Баллы"><button id="ladd">➕ Добавить лот</button></div><table id="lots"></table>';
 box.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>post({timer:b.dataset.s==='pause'?{pause:true}:{add:+b.dataset.s}}));
 $('ext').onchange=()=>post({game:{extend:$('ext').value}});
@@ -565,7 +566,7 @@ tick();setInterval(tick,1000)}</script>
 <button onclick="this.closest('dialog').close()">Понятно</button>
 </dialog>
 <script>{const h=document.getElementById('help'),b=document.createElement('button');b.textContent='❓ Как пользоваться';b.onclick=()=>h.showModal();document.getElementById('home').append(b);
-if(location.hostname==='localhost'&&!localStorage.helpSeen&&!location.hash.includes('access_token')){localStorage.helpSeen=1;h.showModal()}}</script>
+}</script>
 <script>{const b=document.createElement('button');b.textContent='💬 Помощь, поломка или идея';
 b.onclick=()=>window.open('https://github.com/slanometaoff-maker/stream-studio/issues/new?title='+encodeURIComponent('Помощь / поломка / идея: ')+'&body='+encodeURIComponent('Опиши, что случилось или что добавить. Это сообщение увидят все, не пиши пароли и токены.'));
 document.getElementById('home').append(b)}</script>
@@ -605,3 +606,20 @@ for(const k in F){const l=document.createElement('label'),i=document.createEleme
 i.onchange=()=>{const v={};for(const n in I)v[n]=I[n].type==='checkbox'?I[n].checked:+I[n].value;api(v)}}
 for(const [t,f] of [['Скопировать ссылку для OBS',b=>{navigator.clipboard.writeText('http://localhost:3000/chibi');b.textContent='Скопировано'}],['Посмотреть пример',()=>window.open('http://localhost:3000/chibi#test','_blank','width=1280,height=720')]]){const b=document.createElement('button');b.textContent=t;b.onclick=()=>f(b);box.append(b)}
 sec.append(box);api(null).then(c=>{for(const k in I)I[k].type==='checkbox'?I[k].checked=c[k]:I[k].value=c[k]})}</script>
+<script>{const dlg=document.getElementById('spin'),w=document.getElementById('wheel'),win=document.getElementById('win'),names=document.getElementById('names');
+const post=v=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({wheel:v})});
+const bar=document.createElement('div');bar.innerHTML='<select><option value="win">Обычное: выпавший побеждает</option><option value="out">На выбывание: выпавший уходит</option></select> <label>Крутить, сек <input type="number" min="2" max="120" style="width:5em"></label> <button style="font-size:22px">🎡 Крутить</button>';
+const [mode,sec,go]=bar.querySelectorAll('select,input,button');sec.value=localStorage.spinSec||10;sec.onchange=()=>localStorage.spinSec=sec.value;go.onclick=()=>{go.disabled=true;post({spin:true,sec:+sec.value,mode:mode.value})};
+document.getElementById('spinclose').before(bar);
+const open=document.createElement('button');open.textContent='🎡 Показать колесо';open.onclick=()=>post({});document.getElementById('rtest').after(open);
+const col=n=>`hsl(${[...n].reduce((h,c)=>(h*31+c.charCodeAt(0))%360,7)} 75% 55%)`;let angle=0,timer;
+window.manualWheel=d=>{bar.hidden=false;const sum=d.weights.reduce((a,b)=>a+b,0);let at=0;const secs=d.weights.map(v=>{const a=at;at+=v/sum*360;return[a,at]});
+w.style.background='conic-gradient('+secs.map(([a,b],i)=>`${col(d.names[i])} ${a}deg ${b}deg`).join(',')+')';
+const rows=d.names.map((n,i)=>{const e=document.createElement('div');e.textContent=`● ${n} · 🪙${d.bids[i]} · ${Math.round(d.weights[i]/sum*100)}%${d.mode==='out'?' вылететь':''}`;e.style.color=col(n);return e});names.replaceChildren(...rows);
+mode.value=d.mode;mode.disabled=d.started;mode.onchange=()=>{};if(!dlg.open)dlg.showModal();clearTimeout(timer);
+if(!d.target){win.textContent='Колесо готово';go.disabled=false;return}
+const i=d.names.indexOf(d.target),[a,b]=secs[i];go.disabled=true;win.textContent='🎡 Крутим…';
+angle=Math.ceil(angle/360)*360+360*Math.max(3,Math.round(d.sec))-(a+(b-a)*(.15+Math.random()*.7));w.offsetWidth;w.style.transition=`transform ${d.sec}s cubic-bezier(.15,.7,.1,1)`;w.style.transform=`rotate(${angle}deg)`;
+timer=setTimeout(()=>{if(d.win){win.textContent='🏆 Победил: '+d.win;go.disabled=false;bar.hidden=true}else{win.textContent='💀 Выбывает: '+d.target;rows[i].className='gone';go.disabled=false}},d.sec*1000+300)};
+document.getElementById('rtest').addEventListener('click',()=>bar.hidden=true)}</script>
+<script src="/setup.js"></script>

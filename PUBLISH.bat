@@ -18,7 +18,7 @@ if not exist .git "%GIT%" init -q
 "%GIT%" push origin HEAD:main || goto err
 >"%SAVED%" echo %LOGIN%
 echo.
-echo ОТПРАВЛЕНО. GitHub сам собирает новую версию.
+echo ОТПРАВЛЕНО. GitHub соберёт ЧЕРНОВИК: люди его не получат, пока ты не нажмёшь Publish release.
 start https://github.com/%LOGIN%/stream-studio/actions
 pause
 exit /b

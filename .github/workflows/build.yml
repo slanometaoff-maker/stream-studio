@@ -28,7 +28,7 @@ jobs:
       - name: Сборка приложения и публикация
         run: |
           npm install
-          npm version 7.1.${{ github.run_number }} --no-git-tag-version
+          npm version 9.0.${{ github.run_number }} --no-git-tag-version
           npm run release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

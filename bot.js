@@ -170,6 +170,7 @@ const pages={'/':'panel.html','/music':'music.html','/widget':'alerts.html','/vi
 const handler=(req,res)=>{
   if(!req.mod&&req.headers.host!=='localhost:'+PORT){res.writeHead(403);return res.end('Открой http://localhost:3000');}
   const url=req.url.split('?')[0];
+  if(url==='/setup.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end(fs.readFileSync(path.join(__dirname,'public','setup.js')));}
   if(url==='/upload'&&req.method==='POST'&&req.headers['content-type']==='application/octet-stream'){
     const ext=new URLSearchParams(req.url.split('?')[1]).get('ext'),parts=[];let size=0;
     if(!TYPES[ext]){res.writeHead(400);return res.end('Такой формат не поддерживается');}
@@ -198,7 +199,7 @@ const handler=(req,res)=>{
   if(url==='/rtc'&&req.method==='POST'&&req.headers['content-type']==='application/json')return rtc(req,res);
   if(url==='/obs'){if(req.mod&&!db.perms2.obs){res.writeHead(403);return res.end('Стример не разрешил OBS');}return obsTree(new URLSearchParams(req.url.split('?')[1]).get('scene')).then(t=>res.end(JSON.stringify(t)),e=>{res.writeHead(503);res.end(e.message);});}
   if(url==='/events'){
-    res.writeHead(200,{'Content-Type':'text/event-stream'});res.alerts=req.url.includes('alerts')||/\/alerts/.test(req.headers.referer||'');res.old=!req.url.includes('v='+VER);clients.push(res);sync();
+    res.writeHead(200,{'Content-Type':'text/event-stream'});res.alerts=req.url.includes('alerts')||/\/alerts/.test(req.headers.referer||'');res.old=!req.url.includes('v='+VER);res.page=String(req.headers.referer||'');clients.push(res);sync();
     return req.on('close',()=>clients=clients.filter(c=>c!==res));
   }
   if(url==='/api'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify({settings:db.settings,rewards:db.rewards,black:db.black,off:db.off,own:db.own,lists:db.lists||[],widgets:db.widgets,commands:db.commands,version:require('./package.json').version,history:db.history,mod:!!req.mod,fxVol:db.fxVol??100,fxOff:!!db.fxOff,skips,fun:db.fun,keyError,...(!req.mod&&{roles:db.roles,ach:db.ach,cd:db.cd,keys:db.keys}),obsInfo:obsState+(obsLast?' · '+obsLast:''),viewers,autoStatus,...(!req.mod&&{live:{graph:db.live.graph,obsRules:db.live.obsRules||'',hide:db.live.hide||'',rules:db.live.rules,games:db.live.games,auto:db.live.auto}}),queue:queue.map(t=>({id:t.id,title:mask(t.title),by:t.by})),others:JSON.stringify(Object.entries(db.revs||{}).filter(([k])=>k!==(req.mod||'')).sort()),perms:db.perms2,...(!req.mod&&{mods,link}),status,hasId:!!clientId(),channel:cfg.channel,botName:cfg.botName,
@@ -209,10 +210,12 @@ const handler=(req,res)=>{
       try{
         const d=JSON.parse(body);
         if(req.mod)filterMod(d,req.mod);
+        if(d.diag){if(req.mod){res.writeHead(403);return res.end();}return diagnose().then(r=>res.end(JSON.stringify(r)),()=>{res.writeHead(500);res.end();});}
         if(d.features){if(!req.mod){db.features={...db.features,...d.features};save();}return res.end(JSON.stringify(db.features||{}));}
         if(d.chibi!==undefined){const def={on:true,bubbles:true,size:100,max:20,x:0,y:70,w:100,h:28};
           if(!req.mod&&d.chibi){const n=(k,a,z)=>Math.max(a,Math.min(z,Number(d.chibi[k])||0));db.chibi={on:!!d.chibi.on,bubbles:!!d.chibi.bubbles,size:n('size',30,300),max:n('max',1,60),x:n('x',0,95),y:n('y',0,95),w:n('w',5,100),h:n('h',0,100)};save();}
           return res.end(JSON.stringify({...def,...db.chibi}));}
+        if(d.wheel){if(!req.mod)d.wheel.spin?wheelSpin(d.wheel.sec,d.wheel.mode):db.game?.left&&wheelView();return res.end('ok');}
         if(d.replies!==undefined){if(!req.mod&&d.replies){db.replies=d.replies;save();}return res.end(JSON.stringify({replies:db.replies||{},keys:Object.fromEntries([...Object.keys(DEF),'games'].map(k=>[k,k==='games'?'!игры':c(k)]))}));}
         if(d.playerMode!==undefined){if(!req.mod&&['big','small'].includes(d.playerMode)){db.player=d.playerMode;save();sync();}return res.end(db.player||'big');}
         if(d.open)return res.end(!req.mod&&global.openFolder?global.openFolder(d.open):'Только в приложении');
@@ -327,7 +330,8 @@ function extra(name,typed,args){
     const n=Math.floor(+args[0]),lot=mask(args.slice(1).join(' ')).slice(0,40).toLowerCase();
     if(g?.type!=='auction'||(!g.paused&&Date.now()>g.ends))say('Ставки на аукционе сейчас не принимаются');
     else if(!(n>0)||!lot||n>u.points)say(`@${name}, пиши: ${c('bet')} баллы игра. У тебя ${u.points}`);
-    else{u.points-=n;const lead=()=>Object.entries(g.lots).sort((a,b)=>b[1]-a[1])[0]?.[0],was=lead();g.lots['$'+lot]=(g.lots['$'+lot]||0)+n;if(g.extend&&!g.paused&&lead()!==was&&g.ends-Date.now()<g.extend*1000)g.ends=Date.now()+g.extend*1000;g.bets.push([name,n,lot]);const x=st(name);if(x.lastAu!==g.ends){x.au++;x.lastAu=g.ends;}x.auSpent+=n;ev(name,null,`Аукцион: ${n} на «${lot}»`);save();say(`@${name}: ${n} на «${lot}»`);}
+    else if(g.left)say('Ставки закрыты: крутим колесо');
+      else{u.points-=n;const lead=()=>Object.entries(g.lots).sort((a,b)=>b[1]-a[1])[0]?.[0],was=lead();g.lots['$'+lot]=(g.lots['$'+lot]||0)+n;if(g.extend&&!g.paused&&lead()!==was&&g.ends-Date.now()<g.extend*1000)g.ends=Date.now()+g.extend*1000;g.bets.push([name,n,lot]);const x=st(name);if(x.lastAu!==g.ends){x.au++;x.lastAu=g.ends;}x.auSpent+=n;ev(name,null,`Аукцион: ${n} на «${lot}»`);save();say(`@${name}: ${n} на «${lot}»`);}
     return true;
   }
   if(has('predict')&&!db.off.predict){
@@ -339,20 +343,37 @@ function extra(name,typed,args){
   }
 }
 const pay=(n,v)=>user(n).points+=v;
-function finish(cancel){
-  const g=db.game;if(!g)return;db.game=null;
+let spinBusy=0;
+// Колесо аукциона: сначала показываем, крутим только по кнопке, по одному прокруту
+function wheelView(extra){const g=db.game,all=Object.entries(g.lots).map(([k,v])=>[k.replace(/^\$/,''),v]),rest=all.filter(l=>g.left.includes(l[0]));
+  send('wheel',{manual:true,mode:g.mode,started:g.left.length<all.length,names:rest.map(l=>l[0]),bids:rest.map(l=>l[1]),weights:rest.map(l=>g.mode==='out'?1/l[1]:l[1]),...extra});}
+function wheelSpin(sec,mode){const g=db.game;if(!g?.left||Date.now()<spinBusy)return;
+  const all=Object.entries(g.lots).map(([k,v])=>[k.replace(/^\$/,''),v]),rest=all.filter(l=>g.left.includes(l[0]));
+  if(g.left.length===all.length&&['win','out'].includes(mode))g.mode=mode;
+  sec=Math.max(2,Math.min(120,+sec||8));spinBusy=Date.now()+sec*1000+500;
+  const w=rest.map(l=>g.mode==='out'?1/l[1]:l[1]);let r=Math.random()*w.reduce((a,x)=>a+x,0);const pick=rest[w.findIndex(x=>(r-=x)<0)][0];
+  const win=g.mode!=='out'?pick:rest.length===2?rest.find(l=>l[0]!==pick)[0]:null;
+  wheelView({target:pick,sec,win});
+  if(g.mode==='out')g.left=g.left.filter(n=>n!==pick);
+  if(win)finish(false,win,sec);else{save();setTimeout(()=>say(`💀 Выбывает: ${pick}. Осталось: ${g.left.length}`),sec*1000);}
+}
+function finish(cancel,forced,delay){
+  const g=db.game;if(!g)return;
   const lots=Object.entries(g.lots).map(([k,v])=>[k.replace(/^\$/,''),v]);
+  if(!cancel&&!forced&&g.type==='auction'&&g.mode!=='max'&&lots.length>1){g.left=g.left||lots.map(l=>l[0]);save();return wheelView();}
+  db.game=null;
   if(cancel){(g.bets||[]).forEach(([n,v])=>{pay(n,v);st(n).auSpent-=v;});save();return say('Отменено, баллы вернул');}
   if(!lots.length){save();return say('Участников нет');}
   const roll=list=>{let r=Math.random()*list.reduce((s,x)=>s+x[1],0);return list.findIndex(x=>(r-=x[1])<0);};
   const left=[...lots],out=[];let win;
-  if(g.mode==='max')win=[...lots].sort((a,b)=>b[1]-a[1])[0];
+  if(forced)win=lots.find(l=>l[0]===forced);
+  else if(g.mode==='max')win=[...lots].sort((a,b)=>b[1]-a[1])[0];
   else if(g.mode==='out'){while(left.length>1)out.push(left.splice(roll(left.map(x=>[x[0],1/x[1]])),1)[0][0]);win=left[0];}
   else win=lots[roll(lots)];
   if(g.type==='raffle'){lots.forEach(([n])=>ev(n,'raf',`Розыгрыш ${g.word}: ${n===win[0]?'ПОБЕДА':'участие'}`));st(win[0]).rafWin++;}
   else for(const [n,v,lot] of g.bets){const w=lot===win[0];if(w)st(n).auWin++;ev(n,null,`Аукцион: «${lot}» (${v}) ${w?'победила':'проиграла'}`);}
-  save();if(g.mode!=='max')send('wheel',{weights:lots.map(x=>x[1]),names:lots.map(x=>x[0]),out,winner:win[0]});
-  setTimeout(()=>{log(`Победил: ${win[0]}`);save();say(`🏆 Победил: ${win[0]}!`);},g.mode==='max'?0:(out.length*2+5)*1000);
+  save();if(!forced&&g.mode!=='max')send('wheel',{weights:lots.map(x=>x[1]),names:lots.map(x=>x[0]),out,winner:win[0]});
+  setTimeout(()=>{log(`Победил: ${win[0]}`);save();say(`🏆 Победил: ${win[0]}!`);},forced?delay*1000:g.mode==='max'?0:(out.length*2+5)*1000);
 }
 function settle(win){
   const p=db.pred;if(!p)return;db.pred=null;
@@ -394,6 +415,27 @@ setInterval(save,30000);
 // Вход через Twitch
 let loginState='';
 const clientId=()=>cfg.clientId||require('./package.json').twitchClientId||'';
+// Проверка подключений. В журнал пишем только причину, без токенов и паролей
+async function diagnose(){
+  const item=(state,text)=>({state,text}),r={configured:!!(token&&cfg.botName&&channel)};
+  const probe=async(name,url,opt)=>{try{const x=await fetch(url,{...opt,signal:AbortSignal.timeout(7000)});return x;}catch(e){fs.appendFileSync(path.join(DIR,'diag.log'),`${new Date().toISOString()} ${name}: ${e.name} ${e.cause?.code||''}\n`);return null;}};
+  if(!clientId())r.twitch=item('todo','не указан Client ID');
+  else if(!token)r.twitch=item('todo','ещё не выполнен вход');
+  else{const x=await probe('twitch','https://id.twitch.tv/oauth2/validate',{headers:{Authorization:'OAuth '+token}});
+    r.twitch=!x?item('err','нет связи с Twitch, проверь интернет'):x.ok?item('ok','вход действует'):item('err','вход устарел, нажми «Войти через Twitch» ещё раз');}
+  r.bot=status.startsWith('Подключён')?item('ok',status):item(token?'err':'todo',status.startsWith('Ошибка')?'бот не смог зайти в чат: войди через Twitch заново':status);
+  const [yt,sp,sc]=await Promise.all([probe('youtube','https://www.youtube.com/'),probe('spotify','https://open.spotify.com/'),probe('soundcloud','https://soundcloud.com/')]);
+  r.youtube=yt?item('ok','поиск треков: YouTube отвечает'):item('err','YouTube не отвечает, заказы треков не найдутся');
+  r.links=sp&&sc?item('ok','сайты Spotify и SoundCloud открываются'):item('err',`не открывается: ${[!sp&&'Spotify',!sc&&'SoundCloud'].filter(Boolean).join(', ')}`);
+  r.music=!yt?item('err','YouTube недоступен'):r.bot.state==='ok'?item('ok','заказы принимаются'):item('todo','сначала подключи бота');
+  r.rewards=db.rewards.length?item('ok','наград: '+db.rewards.length):item('todo','нет ни одной награды');
+  const on=p=>clients.some(c=>c.page.includes(p));
+  r.player=on('/music')?item('ok','плеер открыт'):item('todo','плеер не открыт в OBS или браузере');
+  r.widgets=on('/widget')||on('/chibi')?item('ok','виджет подключён'):item('todo','ни один виджет не открыт');
+  r.obs=obsState.startsWith('Связь с OBS есть')?item('ok','связь есть'):item(db.live.obsPass?'err':'todo','OBS закрыт, выключен WebSocket или неверный пароль');
+  r.clips=item(global.openFolder?'ok':'todo',global.openFolder?'нарезки встроены в приложение':'нарезки доступны только в установленном приложении');
+  return r;
+}
 function loginStart(d){
   if(d.clientId){cfg.clientId=String(d.clientId).trim();fs.writeFileSync(CFG,JSON.stringify(cfg));}
   if(!clientId())return 'Впиши Client ID (один раз) и нажми ещё раз';
