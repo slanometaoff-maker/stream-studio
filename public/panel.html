@@ -199,7 +199,7 @@ const all=[...document.querySelectorAll('section')],name=s=>s.querySelector('h2'
 const order=['Чат','Музыка','Аукцион','Розыгрыш','Прогнозы','Свои награды','Мои виджеты','Статистика','Баллы зрителей','История','Команды','Баллы и цены','Серии','Виджеты для OBS','Модераторы','Роли и ачивки','Клавиши и кулдауны','Игры','Эфир','OBS','Категории','Подключение'];
 all.sort((a,b)=>order.indexOf(name(a))-order.indexOf(name(b)));
 const top=document.createElement('div'),grid=document.createElement('div');top.id='top';grid.id='grid';nav.textContent='';document.body.append(top,grid);
-let saved={};try{saved=JSON.parse(localStorage.layout2||'{}')}catch{}
+let saved={};try{saved=JSON.parse(window.LAYOUT||localStorage.layout2||'{}')}catch{}
 const cats={
 'Баллы':{n:4,s:['Баллы и цены','Свои награды','Баллы зрителей','Чат'],l:['Чат','Баллы и цены','Команды','Свои награды','Баллы зрителей','Аукцион','Розыгрыш','Прогнозы','Игры','Серии','Роли и ачивки','Статистика','История']},
 'Настройки стрима':{n:4,s:['Чат','Подключение','Виджеты для OBS','OBS'],l:['Подключение','Чат','Виджеты для OBS','Мои виджеты','Эфир','OBS','Категории','Клавиши и кулдауны','Модераторы']},
@@ -207,6 +207,7 @@ const cats={
 let cat=cats[saved.cat]?saved.cat:'Баллы';saved=saved.cats||{};
 let n,slots,act=0;const load=()=>{({n,slots}={n:cats[cat].n,slots:[...cats[cat].s],...saved[cat]});act=0;};load();
 function draw(){saved[cat]={n,slots};localStorage.layout2=JSON.stringify({cat,cats:saved});
+fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({layout:localStorage.layout2})});
 for(const b of nav.children)if(b.dataset.s)b.hidden=!cats[cat].l.includes(b.dataset.s)||!!window.offSections?.has(b.dataset.s);
 for(const b of top.children)if(b.dataset.cat)b.classList.toggle('on',b.dataset.cat===cat);act=Math.min(act,n-1);grid.dataset.n=n;document.body.append(...all);all.forEach(s=>s.hidden=true);grid.textContent='';
 for(let i=0;i<n;i++){const p=document.createElement('div');p.className='pane'+(i===act&&n>1?' act':'');const s=all.find(s=>name(s)===slots[i]&&!window.offSections?.has(slots[i]));if(s){s.hidden=false;p.append(s)}
@@ -216,7 +217,8 @@ for(const [k,t] of [[1,'1 экран'],[2,'2 экрана'],[4,'4 экрана']
 const home=document.createElement('div');home.id='home';home.innerHTML='<h1>Стрим Студия</h1><div id="cards"></div>';document.body.append(home);
 const back=document.createElement('button'),title=document.createElement('b');back.textContent='← Меню';
 const send=v=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({clipsView:v})}).then(r=>r.text());
-const go=async t=>{if(t==='Нарезки'){const r=await send(true);if(r!=='ok')return alert(r)}
+const go=async t=>{if(t==='Нарезки'){const hex=c=>{const a=c.match(/[\d.]+/g);return !a||a[3]==='0'?'':'#'+a.slice(0,3).map(x=>(+x|0).toString(16).padStart(2,'0')).join('')},css=getComputedStyle(document.body),h=document.querySelector('h2');
+await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({theme:[hex(getComputedStyle(h).borderBottomColor),hex(css.backgroundColor),hex(css.color)].join(',')})});const r=await send(true);if(r!=='ok')return alert(r)}
 document.body.dataset.view=t?(cats[t]?'panel':'clips'):'home';title.textContent=t||'';
 if(cats[t]){cat=t;load();draw()}if(!t){send(false);home.append(gear)}else top.append(gear)};
 back.onclick=()=>go('');top.prepend(back,title);
@@ -570,7 +572,7 @@ document.getElementById('home').append(b)}</script>
 b.onclick=()=>{navigator.clipboard.writeText('http://localhost:3000/music#mini');b.textContent='Скопировано: маленький плеер'};
 document.getElementById('now').closest('section').append(b)}</script>
 <dialog id="feat"><h3>Функции</h3><p>Сними галочку, чтобы отключить. Включить можно в любой момент.</p><div></div><button onclick="this.closest('dialog').close()">Готово</button></dialog>
-<script>{const L={clips:['Нарезки'],points:['Баллы','Баллы и цены','Свои награды','Баллы зрителей','Аукцион','Прогнозы','Игры'],raffle:['Розыгрыш'],auction:['Аукцион'],predict:['Прогнозы'],games:['Игры'],music:['Музыка'],obs:['OBS']};
+<script>{const L={clips:['Нарезки'],points:['Баллы','Баллы и цены','Свои награды','Баллы зрителей','Аукцион','Прогнозы','Игры'],raffle:['Розыгрыш'],auction:['Аукцион'],predict:['Прогнозы'],games:['Игры'],streakmsg:['Сообщения о сериях в чат'],music:['Музыка'],obs:['OBS']};
 const home=document.getElementById('home'),dlg=document.getElementById('feat'),btn=document.createElement('button');let F={};
 const send=v=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({features:v})}).then(r=>r.json());
 function show(){window.offSections=new Set();for(const k in L)if(F[k]===false)L[k].forEach(s=>s!=='Баллы'&&offSections.add(s));
@@ -578,3 +580,8 @@ for(const c of home.querySelectorAll('#cards button')){const t=c.textContent;c.h
 for(const k in L){const l=document.createElement('label'),i=document.createElement('input');i.type='checkbox';i.dataset.f=k;i.onchange=async()=>{F=await send({[k]:i.checked});show()};l.append(L[k][0]+(k==='points'?' (и всё, что тратит баллы)':''),i);dlg.querySelector('div').append(l)}
 btn.textContent='🧩 Функции';btn.onclick=()=>dlg.showModal();home.append(btn);
 send({}).then(v=>{F=v;for(const i of dlg.querySelectorAll('input'))i.checked=F[i.dataset.f]!==false;show()})}</script>
+<dialog id="dirs"><h3>Где лежат файлы</h3><p>Готовые архивы нарезок сохраняются туда сами.</p><div class="r"></div><button onclick="this.closest('dialog').close()">Закрыть</button></dialog>
+<script>{const dlg=document.getElementById('dirs'),btn=document.createElement('button');btn.textContent='📁 Папки';btn.onclick=()=>dlg.showModal();document.getElementById('home').append(btn);
+const add=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;return b};
+for(const [k,t] of [['out','Нарезки'],['vod','Скачанные стримы'],['data','Настройки и баллы'],['app','Приложение']])dlg.querySelector('.r').append(add(t,async()=>{const r=await(await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({open:k})})).text();if(r!=='ok')alert(r)}));
+document.getElementById('now').closest('section').append(add('Ссылка плеера-карточки',function(){navigator.clipboard.writeText('http://localhost:3000/music#card');this.textContent='Скопировано: карточка'}))}</script>

@@ -200,6 +200,9 @@ const handler=(req,res)=>{
         const d=JSON.parse(body);
         if(req.mod)filterMod(d,req.mod);
         if(d.features){if(!req.mod){db.features={...db.features,...d.features};save();}return res.end(JSON.stringify(db.features||{}));}
+        if(d.open)return res.end(!req.mod&&global.openFolder?global.openFolder(d.open):'Только в приложении');
+        if(d.layout!==undefined){if(!req.mod){db.layout=String(d.layout).slice(0,5000);save();}return res.end('ok');}
+        if(d.theme!==undefined){if(!req.mod)global.clipsTheme=d.theme;return res.end('ok');}
         if(d.clipsView!==undefined)return res.end(req.mod?'Нарезки доступны только стримеру':global.clipsView?global.clipsView(!!d.clipsView):'Нарезки открываются только в приложении');
         const WHAT={rewards:'награды',widgets:'виджеты',commands:'команды',off:'вкл/выкл команд',own:'свои команды',lists:'списки',black:'чёрный список',settings:'настройки'};
         const fxKeys=()=>[...db.rewards,...db.widgets.filter(w=>w.on!==false)].map(x=>JSON.stringify({name:x.name,image:x.image||''}));
@@ -281,7 +284,7 @@ const handler=(req,res)=>{
       }catch{res.writeHead(400);res.end();}
     });
   }
-  if(pages[url]){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});return res.end(fs.readFileSync(path.join(__dirname,'public',pages[url]),'utf8').replace('__VER__',VER));}
+  if(pages[url]){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});return res.end(fs.readFileSync(path.join(__dirname,'public',pages[url]),'utf8').replace('__VER__',VER).replace('<meta charset="utf-8">',()=>'<meta charset="utf-8"><script>window.LAYOUT='+JSON.stringify(req.mod?'':db.layout||'').replace(/</g,'\\u003c')+'</script>'));}
   res.writeHead(404);res.end();
 };
 http.createServer(handler).listen(PORT,'localhost',()=>console.log('Панель: http://localhost:3000'));
@@ -486,9 +489,10 @@ setInterval(async()=>{
       next[n]=(presence[n]||0)+1;const x=st(n);x.watch=(x.watch||0)+1;if(db.sessions?.length)seat(n).w++;
       const u=user(n);
       if(u.seen===no||next[n]<db.settings.streakMinutes)continue;
+      if(!(Date.now()-active.get(n)<3*3600000))continue; // серия только тем, кто писал в твоём чате
       if(u.seen!==no-1&&u.streak){u.lost=u.streak+(u.adj||0);u.streak=0;u.adj=0;}
       u.streak=(u.streak||0)+1;u.seen=no;const total=u.streak+(u.adj||0),bonus=db.settings.streak*Math.min(total,10);u.points+=bonus;ev(n,null,`Серия: ${total}, +${bonus}`);
-      say(`🔥🔥🔥 ${n.toUpperCase()} — СЕРИЯ ${total} СТРИМОВ! +${bonus} 🔥🔥🔥`);
+      if(on('streakmsg'))say(`🔥🔥🔥 ${n.toUpperCase()} — СЕРИЯ ${total} СТРИМОВ! +${bonus} 🔥🔥🔥`);
     }
     presence=next;save();
   }catch(e){console.log('Присутствие:',e.message);}

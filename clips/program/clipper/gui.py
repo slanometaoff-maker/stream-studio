@@ -23,16 +23,30 @@ from .ffutil import (CancelToken, Cancelled, apply_priority, find_ffmpeg, fmt_ti
 from .ffutil import run as run_cmd
 from .version import VERSION
 
-BG = "#16161d"
-PANEL = "#1f1f2a"
-FIELD = "#2a2a38"
-BORDER = "#3a3a52"
+BG = "#0f0b1a"
+PANEL = "#1b1430"
+FIELD = "#2a2147"
+BORDER = "#5b3fa0"
 FG = "#ececf3"
 MUTED = "#9a9ab0"
 ACCENT = "#9146ff"
 ACCENT_HOVER = "#a970ff"
 OK = "#3ecf8e"
 WARN = "#ffb454"
+
+
+def _mix(a, b, k):
+    return "#" + "".join("%02x" % round(int(a[i:i + 2], 16) * (1 - k) + int(b[i:i + 2], 16) * k) for i in (1, 3, 5))
+
+
+# цвета из темы «Стрим Студии»: акцент,фон,текст
+_t = (os.environ.get("NAREZKI_THEME") or "").split(",")
+if len(_t) == 3:
+    ACCENT = _t[0] or ACCENT
+    BG, FG = _t[1] or BG, _t[2] or FG
+    ACCENT_HOVER = _mix(ACCENT, FG, 0.2)
+    PANEL, FIELD = _mix(BG, FG, 0.05), _mix(BG, FG, 0.1)
+    BORDER, MUTED = _mix(BG, ACCENT, 0.5), _mix(FG, BG, 0.35)
 FONT = ("Segoe UI", 10)
 FONT_BOLD = ("Segoe UI", 10, "bold")
 FONT_TITLE = ("Segoe UI", 20, "bold")

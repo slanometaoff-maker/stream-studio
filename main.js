@@ -22,11 +22,18 @@ else{
     if(on&&!fs.existsSync(exe))return 'Нарезки не найдены: переустанови приложение';
     place();
     if(on&&!clips){
-      clips=spawn(exe,[],{stdio:'ignore',env:{...process.env,NAREZKI_BUNDLED:'1',NAREZKI_VIEW:viewFile(),
+      clips=spawn(exe,[],{stdio:'ignore',env:{...process.env,NAREZKI_BUNDLED:'1',NAREZKI_THEME:global.clipsTheme||'',NAREZKI_VIEW:viewFile(),
         NAREZKI_OWNER:String(win.getNativeWindowHandle().readBigUInt64LE())}});
       clips.on('exit',()=>clips=null);clips.on('error',()=>clips=null);
     }
     return 'ok';
+  };
+
+  global.openFolder=k=>{
+    const work=path.join(process.env.LOCALAPPDATA||'','NarezkiIzStrima','work');
+    const dir={out:path.join(work,'output'),vod:path.join(work,'vod'),data:app.getPath('userData'),app:path.dirname(process.execPath)}[k];
+    if(!dir)return 'Нет такой папки';
+    fs.mkdirSync(dir,{recursive:true});shell.openPath(dir);return 'ok';
   };
 
   // Обновления из GitHub Releases
