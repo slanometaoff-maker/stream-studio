@@ -1,0 +1,12 @@
+const test=require('node:test'),assert=require('assert'),fs=require('fs'),os=require('os'),path=require('path'),S=require('../storage');
+const make=()=>{const d=fs.mkdtempSync(path.join(os.tmpdir(),'ss-'));return [d,S(d),n=>path.join(d,n)];};
+test('повреждённый файл восстанавливается из копии и сохраняется',()=>{const [d,s,f]=make();s.write(f('data.json'),{users:{a:{points:5}}});s.backup('manual');fs.writeFileSync(f('data.json'),'{"users":{');
+  assert.equal(S(d).load('data.json',{users:{}}).users.a.points,5);assert.equal(fs.readdirSync(f('backups/damaged')).length,1);});
+test('без копий не падает, первый запуск берёт значения по умолчанию',()=>{const [d,s,f]=make();assert.deepEqual(s.load('data.json',{users:{}}),{users:{}});fs.writeFileSync(f('data.json'),'мусор');assert.deepEqual(s.load('data.json',{users:{}}),{users:{}});assert.equal(s.notices.length,1);});
+test('восстановление только баллов и копия перед ним',()=>{const [d,s,f]=make();s.write(f('data.json'),{users:{a:{points:100}},rewards:[1]});const id=s.backup('manual');s.write(f('data.json'),{users:{a:{points:1}},rewards:[2]});
+  s.restore(id,'points');const v=JSON.parse(fs.readFileSync(f('data.json')));assert.equal(v.users.a.points,100);assert.deepEqual(v.rewards,[2]);assert(s.list().some(x=>x.endsWith('before-restore')));assert.throws(()=>s.restore('../x','all'));});
+test('баллы не уходят в минус, изменения пишутся, токен скрыт',()=>{const [d,s,f]=make();const u={a:{points:10}};s.points(u);u.a.points=-5;s.points(u);assert.equal(u.a.points,10);u.a.points=3;assert(s.points(u));assert.equal(JSON.parse(s.ops()[0]).to,3);s.log('t','oauth:abcdef123');assert(!s.errors().join().includes('abcdef123'));});
+test('секреты на диске зашифрованы, старые открытые читаются, нерасшифрованное не теряется',()=>{const [d,s,f]=make();fs.writeFileSync(f('config.json'),'{"token":"oauth:secret123"}');
+  global.secure={enc:t=>Buffer.from(t).toString('base64'),dec:t=>Buffer.from(t,'base64').toString()};
+  try{const c=s.load('config.json',{});assert.equal(c.token,'oauth:secret123');s.write(f('config.json'),c);assert(!fs.readFileSync(f('config.json'),'utf8').includes('secret123'));assert.equal(S(d).load('config.json',{}).token,'oauth:secret123');
+    global.secure.dec=()=>{throw 1};const x=S(d).load('config.json',{});assert(x.token.startsWith('enc:'));s.write(f('config.json'),x);assert(fs.readFileSync(f('config.json'),'utf8').includes(x.token));}finally{delete global.secure;}});

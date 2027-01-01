@@ -1,4 +1,5 @@
 """Общие настройки, пути и геометрия нарезки."""
+from . import secure
 import json
 import os
 import sys
@@ -173,7 +174,7 @@ def load_settings():
     try:
         if SETTINGS_FILE.exists():
             with open(SETTINGS_FILE, "r", encoding="utf-8") as f:
-                saved = json.load(f)
+                saved = secure.walk(json.load(f), False)
             if isinstance(saved, dict):
                 data.update(saved)
     except Exception:
@@ -184,7 +185,7 @@ def load_settings():
 def save_settings(settings):
     try:
         with open(SETTINGS_FILE, "w", encoding="utf-8") as f:
-            json.dump(settings, f, ensure_ascii=False, indent=2)
+            json.dump(secure.walk(settings, True), f, ensure_ascii=False, indent=2)
     except Exception:
         pass
 

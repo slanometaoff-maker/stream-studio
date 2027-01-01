@@ -14,7 +14,7 @@ const CMD={'прыжок':p=>{p.vz=520},'спать':p=>set(p,'sleep',600),'вс
 'пинок':(p,w)=>act(p,w,'kick'),'толкнуть':(p,w)=>act(p,w,'push'),
 'бомба':(p,w)=>{const t=near(p,w),a=area(),x=t?t.x:rnd(a.l,a.r),y=t?t.y:p.y;p.face=Math.sign(x-p.x)||1;set(p,'throw',.6);fx.push({bomb:1,x0:p.x,y0:p.y-60,x,y,t:0})}};
 function act(p,w,kind){const t=near(p,w);if(!t)return;p.target=t;p.kind=kind;set(p,'chase',8)}
-new EventSource('/events').onmessage=e=>{const d=JSON.parse(e.data);if(d.type!=='chat'||!C.on)return;const p=get(d.n),m=d.text.trim();
+new EventSource('/events').onmessage=e=>{const d=JSON.parse(e.data);if(d.type!=='viewer'||!C.on)return;const p=get(d.n),m=d.text.trim();
 if(m[0]==='!'){const [c,w]=m.slice(1).split(/\s+/),f=CMD[c.toLowerCase()];if(f&&Date.now()>p.cd){p.cd=Date.now()+3000;f(p,w)}}else{p.say=m.slice(0,80);p.sayT=performance.now()+6000}};
 function update(p,dt,now){const a=area(),s=C.size/100;if(p===drag)return;
 p.x+=p.vx*dt;p.vx*=Math.pow(.05,dt);p.z+=p.vz*dt;p.vz-=1400*dt;if(p.z<=0){p.z=0;p.vz=0}

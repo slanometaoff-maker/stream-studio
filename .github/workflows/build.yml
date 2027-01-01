@@ -25,10 +25,13 @@ jobs:
         shell: pwsh
       - name: Сборка нарезок
         run: python -m PyInstaller --noconfirm --clean --distpath clips/dist --workpath clips/buildtmp clips/build/narezki.spec
-      - name: Сборка приложения и публикация
+      - name: Тесты и черновик релиза
+        shell: bash # останавливается на первой же ошибке: релиз не соберётся, если тесты не прошли
         run: |
           npm install
-          npm version 9.0.${{ github.run_number }} --no-git-tag-version
+          npm test
+          python tests/clips_test.py
+          npm version 10.0.${{ github.run_number }} --no-git-tag-version
           npm run release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

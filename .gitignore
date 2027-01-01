@@ -5,3 +5,6 @@ clips/buildtmp/
 config.json
 data*.json
 .venv/
+auth.json
+*.log
+*.copied-old

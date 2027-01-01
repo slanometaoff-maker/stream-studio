@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><style>html,body{margin:0;height:100%;overflow:hidden;background:transparent;font-family:system-ui}
+#c{position:absolute;bottom:0;left:0;right:0;padding:10px}#c div{color:#fff;text-shadow:0 0 4px #000,0 1px 2px #000;margin-top:6px;overflow-wrap:anywhere;transition:opacity 1s}b{color:#b58cff;margin-right:8px}</style><div id="c"></div>
+<script>const box=document.getElementById('c');let S={count:8,size:20,fade:30};
+const load=()=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hub:{action:'state'}})}).then(r=>r.json()).then(d=>{S=d.list.find(w=>w.id==='chatbox').values;box.style.fontSize=S.size+'px'}).catch(()=>{});load();setInterval(load,4000);
+function show(n,text){const d=document.createElement('div'),b=document.createElement('b');b.textContent=n;d.append(b,text);box.append(d);while(box.children.length>S.count)box.firstChild.remove();
+if(S.fade)setTimeout(()=>{d.style.opacity=0;setTimeout(()=>d.remove(),1000)},S.fade*1000)}
+new EventSource('/events').onmessage=e=>{const d=JSON.parse(e.data);if(d.type==='viewer')show(d.n,d.text)};
+if(location.hash==='#test')['Привет всем!','Как дела на стриме?'].forEach((t,i)=>show('зритель'+(i+1),t));</script>

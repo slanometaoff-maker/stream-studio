@@ -60,6 +60,9 @@ class GameScan:
     note: str
 
 
+from . import chat
+
+
 def auto_count(duration):
     return int(min(15, max(3, round(duration / 60.0 / 12.0))))
 
@@ -141,6 +144,7 @@ def find_moments(video, title, opts, settings, log, progress, cancel, transcribe
 
     k = int(_clamp(n_max * 2.5 + 4, 10, 36))
     raw = analysis.find_candidates(feat, k, speech_count=6)
+    raw = chat.add_candidates(raw, video, duration, max(3, k // 3), log)
     raw = [c for c in raw if not history.overlaps(c["t"] - 1, c["t"] + 1, used, margin=3.0)]
     if not raw:
         raise RuntimeError("Не нашёл новых интересных моментов. Возможно, всё уже нарезано или "

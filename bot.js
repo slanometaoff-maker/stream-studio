@@ -1,43 +1,67 @@
 const fs=require('fs'),http=require('http'),path=require('path'),tmi=require(process.env.TMI||'tmi.js');
 const DIR=process.env.BOT_DIR||__dirname,CFG=path.join(DIR,'config.json');
 let cfg={channel:'',botName:'',token:''},channel='',token='',client=null,status='Не подключён';
-if(fs.existsSync(CFG))cfg=JSON.parse(fs.readFileSync(CFG,'utf8'));
-const PORT=3000,VER=require('./package.json').version;
+const store=require('./storage')(DIR);
+const bus=require('./core/bus')((where,e)=>store.log(where,e)),commands=require('./bot/commands')((where,e)=>store.log(where,e));
+var control=null;
+cfg=store.load('config.json',cfg);
+for(const k of ['token','modPass','ngrokToken'])if(String(cfg[k]||'').length>5)store.secrets.add(String(cfg[k]).replace('oauth:',''));
+const PORT=Number(process.env.BOT_PORT??3000),VER=require('./package.json').version;
 const FILE=path.join(DIR,'data.json');
 {const copy=path.join(DIR,`data.before-${require('./package.json').version}.json`);if(fs.existsSync(FILE)&&!fs.existsSync(copy))fs.copyFileSync(FILE,copy);}
 let db={users:{},rewards:[],settings:{per:10,minutes:5,bonus:50,bonusMinutes:15,songPrice:50,volume:30}};
-if(fs.existsSync(FILE))db=JSON.parse(fs.readFileSync(FILE,'utf8'));
-const DEF={help:'!команды',points:'!баллы',bonus:'!бонус',rewards:'!награды',buy:'!купить',order:'!заказ',song:'!песня',queue:'!очередь',skip:'!скип',volume:'!громкость',streak:'!серия',role:'!роль',ach:'!ачивки',give:'!дать',bet:'!ставка',predict:'!прогноз'};
+db=store.load('data.json',db);
+db.settings=db.settings||{};db.rewards=db.rewards||[];
+const DEF={help:'!команды',points:'!баллы',bonus:'!бонус',rewards:'!награды',buy:'!купить',order:'!заказ',song:'!песня',queue:'!очередь',skip:'!скип',volume:'!громкость',vote:'!голос',voteskip:'!голосскип',streak:'!серия',role:'!роль',ach:'!ачивки',profile:'!профиль',level:'!уровень',tasks:'!задания',inventory:'!инвентарь',season:'!сезон',give:'!дать',bet:'!ставка',predict:'!прогноз'};
+// свои команды стримера с такими же словами не перекрываем
+for(const k of ['vote','voteskip','profile','level','tasks','inventory','season'])if(!db.commands?.[k]&&(db.own||[]).some(o=>'!'+String(o.name).toLowerCase().replace(/^!+/,'')===DEF[k]))(db.commands||={})[k]=DEF[k]+'2';
 db.commands={...DEF,...db.commands};
 const words=k=>db.commands[k].toLowerCase().split(/[\s,]+/).filter(Boolean).map(w=>'!'+w.replace(/^!+/,'')),c=k=>words(k)[0];
 const EN="qwertyuiop[]asdfghjkl;'zxcvbnm,.`",RU='йцукенгшщзхъфывапролджэячсмитьбюё';
 const swap=(t,a,b)=>[...t].map(ch=>a.includes(ch)?b[a.indexOf(ch)]:ch).join('');
 const variants=t=>{t=t.toLowerCase();return [t,swap(t,EN,RU),swap(t,RU,EN)];};
-async function search(q){
-  const html=await(await fetch('https://www.youtube.com/results?search_query='+encodeURIComponent(q),{headers:{Cookie:'SOCS=CAI','Accept-Language':'ru'}})).text();
-  return html.match(/"videoRenderer":\{"videoId":"([\w-]{11})"/)?.[1];
-}
+const music=require('./bot/music-source')(),musicFails=[];
+const widgets=require('./bot/widgets');
+let community=null,juke=null;
+function jukebox(){return juke||=require('./bot/jukebox')({db});}
+const com=()=>community||=require('./bot/community')({db,atomic,done:(n,t)=>{log(`${n} выполнил задание «${t.name}»: +${t.points}`,{user:n});if(on('taskmsg'))say(`🏆 ${n} выполняет задание «${t.name}»! +${t.points} баллов, +${t.xp} опыта${t.item?', предмет: '+t.item:''}`);}});
+bus.on('viewer:event',(n,type,amount)=>com().event(n,type,amount,user));
+async function search(q){return music.search(q);}
 db.settings={per:10,minutes:5,bonus:50,bonusMinutes:15,songPrice:50,volume:30,restart:30,streak:20,streakMinutes:10,screenW:1920,screenH:1080,...db.settings};
 db.off=db.off||{};db.widgets=db.widgets||[];db.own=db.own||[];
 db.history=db.history||[];db.black=db.black||[];
 const log=(text,back)=>{db.history.unshift({id:Date.now()+Math.random(),time:Date.now(),text,...back});db.history.length=Math.min(db.history.length,300);};
 const banned=(id,title)=>db.black.some(w=>w===id||title.toLowerCase().includes(w.toLowerCase()));
 let dirty=null;
-function flush(){clearTimeout(dirty);dirty=null;fs.writeFileSync(FILE+'.tmp',JSON.stringify(db));fs.renameSync(FILE+'.tmp',FILE);}
-const save=()=>{dirty||=setTimeout(flush,1000);};
+let frozen=false; // после восстановления старые данные из памяти не должны затереть копию
+const orders=require('./orders');
+var queue=[],current=null,restored=false,holding=0;
+// atomic: всё внутри попадает на диск одной записью (баллы, история и заказ не расходятся при сбое)
+function atomic(fn){holding++;try{return fn();}finally{if(!--holding)save();}}
+function flush(){clearTimeout(dirty);dirty=null;if(frozen||holding)return;if(restored)orders.reconcile(db,queue,current);try{store.write(FILE,db);}catch(e){store.log('запись data.json',e);dirty=setTimeout(flush,5000);}}
+// изменения баллов пишутся сразу, остальное раз в секунду
+const save=()=>{if(holding)return;const money=store.points(db.users,ctx&&`${ctx.name}: ${ctx.key}`),moved=restored&&orders.reconcile(db,queue,current);
+  if(money||moved)flush();else dirty||=setTimeout(flush,1000);};
+global.flushNow=flush;process.on('exit',flush);
+store.points(db.users);
+const autoBackup=()=>{try{flush();if(fs.existsSync(CFG))store.write(CFG,cfg);store.backup('auto');}catch(e){store.log('копия',e);}};
+setTimeout(autoBackup,500);setInterval(autoBackup,30*60000).unref();
+process.on('unhandledRejection',e=>store.log('фоновая задача',e));
 process.on('exit',()=>{if(dirty)flush();});
 const user=n=>db.users[n]||(db.users[n]=db.archive?.[n]||{points:0,bonusAt:0},db.archive&&delete db.archive[n],db.users[n]);
 const mask=t=>db.black.reduce((s,w)=>w?s.replace(new RegExp(w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'gi'),'***'):s,String(t));
 let paused=false,rate=1;
-let queue=[],current=null,nextId=1,clients=[];
+let nextId=1,clients=[];
+({queue,current,nextId}=orders.restore(db));restored=true; // возвращаем очередь после перезапуска, баллы повторно не списываются
 const active=new Map();
 const send=(type,data)=>clients.forEach(r=>r.write(`data: ${JSON.stringify({type,...data})}\n\n`));
-const sync=()=>send('state',{fxVol:db.fxVol??100,fxOff:!!db.fxOff,widgets:db.widgets,ver:VER,player:db.player||'big',current,queue,paused,rate,volume:db.settings.volume,...(current&&{current:{...current,title:mask(current.title)}})});
+const syncView=()=>send('state',{fxVol:db.fxVol??100,fxOff:!!db.fxOff,widgets:db.widgets,ver:VER,player:db.player||'big',current,queue,paused,rate,volume:db.settings.volume,...(current&&{current:{...current,title:mask(current.title)}})});
+const sync=()=>{if(restored&&orders.reconcile(db,queue,current))flush();syncView();};
 const {AsyncLocalStorage}=require('async_hooks'),local=new AsyncLocalStorage();
 const chat=[],line=(who,text)=>{chat.push({who,text:mask(text)});send('chat',{who,text:mask(text)});if(chat.length>100)chat.shift();};
-let ctx=null; // кому и на какую команду сейчас отвечаем
+var ctx=null; // кому и на какую команду сейчас отвечаем
 const custom=t=>{const tpl=ctx&&db.replies?.[ctx.key];if(!tpl)return t;const u=db.users[ctx.name]||{},v={ответ:t,ник:ctx.name,баллы:u.points||0,серия:(u.streak||0)+(u.adj||0)};return tpl.replace(/\{(ответ|ник|баллы|серия)\}/g,(m,k)=>v[k]);};
-const say=t=>{t=custom(t);line('Бот',t);if(!local.getStore())client?.say(channel,t)?.catch(console.error);};
+const say=t=>{if(control&&!control.running)return;t=custom(t);line('Бот',t);if(!local.getStore())client?.say(channel,t)?.catch(console.error);};
 const find=t=>db.rewards.find(r=>variants(t.trim()).includes(r.name.trim().toLowerCase()));
 function buy(name,r){
   const u=user(name),cost=free(name)?0:r.price;
@@ -46,45 +70,120 @@ function buy(name,r){
   u.points-=cost;ev(name,'rew',`Награда «${r.name}» за ${cost}`);send('alert',{by:name,reward:r});log(`${name} купил «${r.name}» за ${cost}`,{user:name,cost});save();
   say(`🎁 ${name} берёт «${r.name}»! ${fill(r.text||'',name,[],'reward:'+r.name)}`);
 }
+// Вход по коду устройства. Старый токен в config.json не трогаем: пока нет нового входа, работает он
+var twitch=require('./auth')({store,
+  onToken:t=>{token=t;if(client?.opts?.identity)client.opts.identity.password='oauth:'+t;}, // чат не переподключаем без нужды
+  onLogin:d=>{cfg={...cfg,channel:cfg.channel||d.login,botName:d.login||cfg.botName};store.write(CFG,cfg);connect();global.focusApp?.();}});
+twitch.load();
+twitch.check(true);setInterval(()=>twitch.check(),60000).unref();
+let authRetry=0;
+control=require('./bot/control')({bus,connect:()=>{authRetry=0;connect();},disconnect:()=>{client?.disconnect().catch(()=>{});client=null;status='Бот остановлен';},
+  refresh:()=>twitch.check(true),checks});
+global.botControl=control;
+async function musicCheck(){
+  const list=[],add=(name,state,text)=>list.push({name,state,text});
+  const test=async(name,work,ok)=>{try{await work();add(name,'ok',ok);}catch(e){add(name,'err',({network:'Сеть: ',source:'Источник: ',access:'Доступ: ',track:'Трек: '}[e.kind]||'')+(e.kind?e.message:'внутренняя ошибка'));}};
+  let found;
+  await test('Поиск',async()=>found=await music.search('lofi music'),'Поиск на YouTube работает');
+  if(found)await test('Видео',()=>music.video(found),'Найденное видео можно получить');
+  await test('Spotify',()=>music.get('https://open.spotify.com/','Spotify'),'Сайт открывается (конкретная ссылка может не отдать название)');
+  await test('SoundCloud',()=>music.get('https://soundcloud.com/','SoundCloud'),'Сайт открывается (закрытые треки не подойдут)');
+  const open=clients.some(x=>x.page?.includes('/music'));add('Плеер',open?'ok':'warn',open?'Плеер открыт':'Плеер не открыт: добавь ссылку плеера в OBS');
+  if(!on('music'))add('Приём заказов','err','Музыка выключена в «Функциях»');
+  else if(control&&!control.running)add('Приём заказов','err','Бот остановлен: нажми «Запустить»');
+  else if(!status.startsWith('Подключён'))add('Приём заказов','err','Авторизация: бот не в чате, подключи Twitch');
+  else add('Приём заказов','ok','Бот в чате и принимает заказы');
+  const probe=path.join(DIR,'queue-test.json');
+  try{store.write(probe,{ok:1});fs.rmSync(probe);add('Очередь','ok','Очередь сохраняется на диск');}catch(e){store.log('проверка очереди',e);add('Очередь','err','Очередь не записывается на диск: проверь свободное место');}
+  return list;
+}
+async function musicAction(m){
+  const q=queue.findIndex(t=>t.id===m.id),track=current?.id===m.id?current:queue[q];
+  if(m.action==='price'&&Number.isInteger(m.price)&&m.price>=0&&m.price<=1000000){db.settings.songPrice=m.price;save();}
+  if(m.action==='up'&&q>0){[queue[q-1],queue[q]]=[queue[q],queue[q-1]];sync();}
+  if(m.action==='skip')next();
+  if(m.action==='remove'&&track){const h=db.history.find(x=>x.track===track.id&&x.cost&&!x.done);
+    if(h)refund(h.id);else if(track===current)next();else{queue=queue.filter(t=>t!==track);sync();}}
+  return {current,queue,price:db.settings.songPrice,fails:musicFails,checks:m.action==='check'?await musicCheck():null};
+}
+async function checks(){
+  const list=[],add=(state,text)=>list.push({state,text}),access=twitch.data?.access||String(cfg.token||'').replace('oauth:','');
+  if(!access)add('err','Twitch не подключён. Нажми кнопку Twitch на главном экране.');
+  else try{const r=await fetch('https://id.twitch.tv/oauth2/validate',{headers:{Authorization:'OAuth '+access},signal:AbortSignal.timeout(8000)});
+    r.ok?add('ok','Вход в Twitch действует'):add('err','Twitch не принимает вход. Подключи Twitch снова.');}catch(e){add('err','Нет связи с Twitch. Проверь интернет.');}
+  if(!control.running)add('warn','Бот остановлен. Нажми «Запустить».');else add(status.startsWith('Подключён')?'ok':'err','Чат: '+status);
+  add(obsState.startsWith('Связь с OBS есть')?'ok':'warn',obsState.startsWith('Связь с OBS есть')?'Связь с OBS есть':'OBS не подключён (нужно только для переключения сцен и источников)');
+  add(clients.some(x=>x.page?.includes('/music'))?'ok':'warn',clients.some(x=>x.page?.includes('/music'))?'Плеер открыт':'Плеер не открыт в OBS: музыку не будет слышно');
+  const day=store.errors().filter(l=>Date.now()-Date.parse(l.slice(0,24))<86400000).length;add(day?'warn':'ok',day?`Ошибок за сутки: ${day}${day>=30?' или больше':''}`:'Ошибок за сутки нет');
+  return list;
+}
 function connect(){
   client?.disconnect().catch(()=>{});client=null;
-  channel=cfg.channel.toLowerCase().replace(/[#@\s]/g,'');token=cfg.token.trim().replace('oauth:','');
+  if(control&&!control.running){status='Бот остановлен';return;}
+  channel=String(cfg.channel||'').toLowerCase().replace(/[#@\s]/g,'');token=twitch.data?.access||String(cfg.token||'').trim().replace('oauth:','');
   if(!channel||!cfg.botName||!token){status='Заполни подключение';return;}
   status='Подключаюсь…';
-  const c=client=new tmi.Client({identity:{username:cfg.botName.trim(),password:'oauth:'+token},channels:[channel]});
+  const c=client=new tmi.Client({identity:{username:cfg.botName.trim(),password:'oauth:'+token},channels:[channel],connection:{reconnect:true,secure:true}});
+  c.on('connected',()=>{if(c===client)status='Подключён к '+channel;});
+  c.on('disconnected',()=>{if(c===client)status='Связь с чатом потеряна, переподключаюсь…';});
   c.on('message',onMessage);
-  c.connect().then(()=>status='Подключён к '+channel).catch(e=>status='Ошибка: '+e);
+  c.connect().then(()=>{status='Подключён к '+channel;authRetry=0;}).catch(async e=>{
+    if(c!==client)return;
+    const rejected=/authentication failed|login unsuccessful/i.test(String(e));
+    if(rejected&&!authRetry++&&await twitch.refresh())return connect();
+    status=rejected?'Twitch не принял вход. Нажми «Подключить Twitch снова».':'Не получилось подключиться к чату. Проверь интернет.';store.log('чат',e);});
 }
 
-function next(){paused=false;current=queue.shift()||null;sync();if(current&&!current.quiet)say(`🎵 Играет: ${current.title} (заказал ${current.by})`);}
+function next(){jukebox().beforeNext(queue);paused=false;current=queue.shift()||null;sync();if(current&&!current.quiet)say(`🎵 Играет: ${current.title} (заказал ${current.by})`);}
 
+const ordering=new Set();
+// Сначала находим и проверяем трек, и только потом списываем баллы
 async function order(name,link){
   let id=(link||'').match(/(?:youtu\.be\/|[?&]v=|shorts\/)([\w-]{11})/)?.[1];
   const price=free(name)||!on('points')?0:db.settings.songPrice,u=user(name);
   if(!link)return say(`@${name}, пиши так: ${c('order')} название или ссылка. Цена: ${price}`);
   if(u.points<price)return say(`@${name}, не хватает баллов: ${u.points}/${price}`);
-  u.points-=price;
+  if(ordering.has(name))return say(`@${name}, ещё ищу твой прошлый заказ`);
+  ordering.add(name);
   try{
     if(!id)id=await search(await linkTitle(link));
-    if(!id)throw 0;
-    const r=await fetch('https://www.youtube.com/oembed?format=json&url=https://youtu.be/'+id);
-    if(!r.ok)throw 0;
-    const title=(await r.json()).title;
-    if(banned(id,title)){u.points+=price;why({title,by:name},'запрещённые слова в названии',badWords(id,title));return say(`@${name}, баллы вернул`);}
-    queue.push({id:nextId++,video:id,title,by:name,price,...info.get(link)});ev(name,'song',`Трек: ${title}`);log(`${name} заказал «${title}» за ${price}`,{user:name,cost:price,track:nextId-1});
-  }catch{u.points+=price;save();return say(`@${name}, трек не нашёлся или недоступен, баллы вернул`);}
+    const title=await music.video(id);
+    if(banned(id,title)){why({title,by:name},'запрещённые слова в названии',badWords(id,title));return say(`@${name}, такой трек нельзя, баллы не списаны`);}
+    if(u.points<price)return say(`@${name}, пока искал, баллов стало не хватать: ${u.points}/${price}`);
+    atomic(()=>{
+    u.points-=price;
+    queue.push({id:nextId++,video:id,title,by:name,price,...info.get(link)});ev(name,'song',`Трек: ${title}`);log(`${name} заказал «${title}» за ${price}`,{user:name,cost:price,track:nextId-1,o:1});
+    });
+  }catch(e){
+    const reason=e.kind?e.message:'внутренняя ошибка, подробности у стримера в журнале';
+    musicFails.unshift({time:Date.now(),by:name,text:link.slice(0,100),kind:e.kind||'app',reason});musicFails.length=Math.min(musicFails.length,20);
+    store.log('заказ трека',e.kind?`${e.kind}: ${reason}`:e);return say(`@${name}, ${reason}. Баллы не списаны`);}
+  finally{ordering.delete(name);}
   save();say(`@${name}, трек в очереди №${queue.length}`);
   if(!current)next();else sync();
 }
 
+let lastMoney={};
 const on=f=>db.features?.[f]!==false;
-const GROUP={points:'points',bonus:'points',rewards:'points',buy:'points',give:'points',bet:'auction',predict:'predict',order:'music',song:'music',queue:'music',skip:'music',volume:'music'};
+const GROUP={points:'points',bonus:'points',rewards:'points',buy:'points',give:'points',bet:'auction',predict:'predict',order:'music',song:'music',queue:'music',skip:'music',volume:'music',vote:'music',voteskip:'music'};
 const allowed=g=>on(g)&&(!['auction','predict','games'].includes(g)||on('points'));
-function onMessage(...a){try{return handle(...a);}finally{ctx=null;}}
+const seenIds=new Set();
+function onMessage(...a){
+  const id=a[1]?.id;
+  if(id){if(seenIds.has(id))return;seenIds.add(id);if(seenIds.size>2000)seenIds.delete(seenIds.values().next().value);} // одно сообщение списывает баллы один раз
+  if(control&&!control.running)return;
+  bus.emit('chat:message',...a);
+}
+bus.on('chat:message',(...a)=>{try{handle(...a);}finally{ctx=null;}});
 function handle(ch,tags,msg,self){
   if(self)return;
   if(tags['source-room-id']&&tags['source-room-id']!==tags['room-id'])return; // зритель из коллаба
-  send('chat',{n:tags['display-name']||tags.username,text:String(msg).slice(0,140)});
+  if(!self)bus.emit('viewer:event',String(tags.username).toLowerCase(),String(msg).startsWith('!')?'commands':'messages',1);
+  if(!self&&process.env.NAREZKI_DATA)try{const file=path.join(process.env.NAREZKI_DATA,'chat-activity.log');
+    if(fs.existsSync(file)&&fs.statSync(file).size>5e6)fs.renameSync(file,file+'.1');
+    fs.mkdirSync(process.env.NAREZKI_DATA,{recursive:true});fs.appendFileSync(file,`${Math.floor(Date.now()/1000)} ${/а?ха(ха)+|ахах|lol|лол|kekw|ору|ржу|xd/i.test(msg)?1:0}\n`); // только время и был ли смех, без текста и ников
+  }catch(e){store.log('активность чата',e);}
+  send('viewer',{n:tags['display-name']||tags.username,text:String(msg).slice(0,140)});
   const name=tags.username,[cmd,...args]=msg.trim().split(/\s+/);
   active.set(name,Date.now());line(name,msg);
   const owner=name===(channel||'стример'),mod=owner||tags.mod,u=user(name),s=db.settings;
@@ -108,48 +207,21 @@ function handle(ch,tags,msg,self){
   if(mine)return runOwn(mine,name,args,mod);
   if(key&&db.off[key])return;
   if(cooling((key||typed[0])+':'+name,cdFor(key?c(key):typed[0]),name))return;
-  switch(key){
-    case 'streak':return say(`@${name}, твоя серия: ${(u.streak||0)+(u.adj||0)}`);
-    case 'role':return say(`@${name}, твои роли: ${(u.roles||[]).filter(r=>!r.until||r.until>Date.now()).map(r=>r.name).join(', ')||'пока нет'}`);
-    case 'ach':return say(`@${name}, твои ачивки: ${(u.ach||[]).join(', ')||'пока нет'}`);
-    case 'help':return say([['points'],['bonus'],['rewards'],['buy',' название'],['order',' название или ссылка'],['song'],['queue'],['skip'],['bet',' баллы игра'],['predict',' номер баллы']].filter(([k])=>!db.off[k]).map(([k,x])=>c(k)+(x||'')).concat([c('streak'),c('role'),c('ach')],db.fun.on&&allowed('games')?['!игры']:[],db.own.map(o=>o.name)).join(', '));
-    case 'points':return say(`@${name}, у тебя ${u.points} баллов`);
-    case 'bonus':{
-      const wait=u.bonusAt+s.bonusMinutes*60000-Date.now();
-      if(wait>0)return say(`@${name}, бонус будет через ${Math.ceil(wait/60000)} мин.`);
-      u.points+=s.bonus;u.bonusAt=Date.now();log(`${name} забрал бонус +${s.bonus}`);ev(name,null,`Бонус +${s.bonus}`);save();return say(`@${name}, +${s.bonus}! Всего: ${u.points}`);}
-    case 'rewards':if(args.length){const r=find(args.join(' '));return r?buy(name,r):say(`@${name}, такой награды нет`);}
-      return say(db.rewards.map(r=>`${r.name} (${r.price})`).join(', ')||'Наград пока нет');
-    case 'buy':{const r=find(args.join(' '));return r?buy(name,r):say(`@${name}, такой награды нет. Список: ${c('rewards')}`);}
-    case 'order':return order(name,args.join(' '));
-    case 'song':return say(current?`Сейчас: ${current.title} (${current.by})`:'Музыка не играет');
-    case 'queue':return say(queue.slice(0,5).map((t,i)=>`${i+1}. ${t.title}`).join(' | ')||'Очередь пуста');
-    case 'skip':
-      if(args[0]){const t=queue[args[0]-1];if(t&&(mod||t.by===name)){ev(name,'skip',`Скип: ${t.title}`);drop(t.id);}return;}
-      if(current&&(mod||has(name,'skip')||current.by===name)){ev(name,'skip',`Скип: ${current.title}`);next();}
-      return;
-    case 'volume':
-      if(!owner&&!has(name,'volume'))return;
-      if(args[0]&&!isNaN(args[0])){s.volume=Math.max(0,Math.min(100,+args[0]));save();sync();}
-      return say(`Громкость: ${s.volume}`);
-    case 'give':{
-      const n=+args[1],to=(args[0]||'').replace('@','').toLowerCase();
-      if(!owner||!to||!Number.isInteger(n))return;
-      give(to,n);save();return say(`У ${to} теперь ${user(to).points} баллов`);}
-  }
+  commands.run(key,{name,args:args,u,s,mod,owner,say,c,db,find,buy,order,queue,current,drop,next,ev,has,log,save,sync,give,user,allowed,com:com(),jb:jukebox()});
 }
 function give(to,n){const was=user(to).points;user(to).points=Math.max(0,was+n);const a=st(to).adj||(st(to).adj={});a.points=(a.points||0)+user(to).points-was;ev(to,null,`Стример: ${n>0?'+':''}${n} баллов`);log(`${to}: ${n>0?'+':''}${n} баллов от стримера`);save();}
 
-async function helix(p){
+async function helix(p,retried){
   const v=await(await fetch('https://id.twitch.tv/oauth2/validate',{headers:{Authorization:'OAuth '+token}})).json();
   const r=await fetch('https://api.twitch.tv/helix/'+p.replace('ME',v.user_id),{headers:{Authorization:'Bearer '+token,'Client-Id':v.client_id}});
+  if(r.status===401&&!retried&&await twitch.refresh())return helix(p,true);
   if(!r.ok)throw new Error('Twitch API '+r.status);
   return (await r.json()).data;
 }
 // Баллы за просмотр: только пока стрим идёт
 async function accrue(){
   let names;
-  if(!on('points'))return;
+  if(!on('points')||(control&&!control.running))return;
   try{
     if(!(await helix('streams?user_login='+channel)).length)return;
     const [b]=await helix('users?login='+channel);
@@ -158,7 +230,7 @@ async function accrue(){
     console.log('Список зрителей недоступен, начисляю писавшим в чат:',e.message);
     names=[...active].filter(([,t])=>Date.now()-t<15*60000).map(([n])=>n);
   }
-  names.filter(n=>n!==cfg.botName.trim().toLowerCase()).forEach(n=>user(n).points+=db.settings.per);
+  names.filter(n=>n!==cfg.botName.trim().toLowerCase()).forEach(n=>{user(n).points+=db.settings.per;bus.emit('viewer:event',n,'watch',db.settings.minutes);});
   save();
 }
 let last=Date.now();
@@ -166,11 +238,19 @@ setInterval(()=>{if(token&&Date.now()-last>=db.settings.minutes*60000){last=Date
 
 const MEDIA=path.join(DIR,'media');
 const TYPES={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',mp4:'video/mp4',webm:'video/webm',mp3:'audio/mpeg',wav:'audio/wav',ogg:'audio/ogg',m4a:'audio/mp4'};
-const pages={'/':'panel.html','/music':'music.html','/widget':'alerts.html','/viewers':'viewers.html','/chibi':'chibi.html'};
+const pages={'/':'panel.html','/music':'music.html','/widget':'alerts.html','/viewers':'viewers.html','/chibi':'chibi.html','/chat':'chat.html'};
 const handler=(req,res)=>{
   if(!req.mod&&req.headers.host!=='localhost:'+PORT){res.writeHead(403);return res.end('Открой http://localhost:3000');}
   const url=req.url.split('?')[0];
-  if(url==='/setup.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end(fs.readFileSync(path.join(__dirname,'public','setup.js')));}
+  if(url==='/home.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end(fs.readFileSync(path.join(__dirname,'public','home.js')));}
+  if(url==='/help.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end(fs.readFileSync(path.join(__dirname,'public','help.js')));}
+  if(url==='/music-extra.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end(fs.readFileSync(path.join(__dirname,'public','music-extra.js')));}
+  if(url==='/community.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end(fs.readFileSync(path.join(__dirname,'public','community.js')));}
+  if(url==='/widgets-hub.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end(fs.readFileSync(path.join(__dirname,'public','widgets-hub.js')));}
+  if(url==='/music-setup.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end(fs.readFileSync(path.join(__dirname,'public','music-setup.js')));}
+  if(url==='/control.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end(fs.readFileSync(path.join(__dirname,'public','control.js')));}
+  if(url==='/connect.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end(fs.readFileSync(path.join(__dirname,'public','connect.js')));}
+  if(url==='/backup.js'){res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end(fs.readFileSync(path.join(__dirname,'public','backup.js')));}
   if(url==='/upload'&&req.method==='POST'&&req.headers['content-type']==='application/octet-stream'){
     const ext=new URLSearchParams(req.url.split('?')[1]).get('ext'),parts=[];let size=0;
     if(!TYPES[ext]){res.writeHead(400);return res.end('Такой формат не поддерживается');}
@@ -199,10 +279,11 @@ const handler=(req,res)=>{
   if(url==='/rtc'&&req.method==='POST'&&req.headers['content-type']==='application/json')return rtc(req,res);
   if(url==='/obs'){if(req.mod&&!db.perms2.obs){res.writeHead(403);return res.end('Стример не разрешил OBS');}return obsTree(new URLSearchParams(req.url.split('?')[1]).get('scene')).then(t=>res.end(JSON.stringify(t)),e=>{res.writeHead(503);res.end(e.message);});}
   if(url==='/events'){
-    res.writeHead(200,{'Content-Type':'text/event-stream'});res.alerts=req.url.includes('alerts')||/\/alerts/.test(req.headers.referer||'');res.old=!req.url.includes('v='+VER);res.page=String(req.headers.referer||'');clients.push(res);sync();
+    res.writeHead(200,{'Content-Type':'text/event-stream'});res.alerts=req.url.includes('alerts')||/\/alerts/.test(req.headers.referer||'');res.old=!req.url.includes('v='+VER);res.page=String(req.headers.referer||'');if(res.page.includes('preview')){res.page='preview';res.alerts=false;} // предпросмотр не считается виджетом в OBS
+    clients.push(res);sync();
     return req.on('close',()=>clients=clients.filter(c=>c!==res));
   }
-  if(url==='/api'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify({settings:db.settings,rewards:db.rewards,black:db.black,off:db.off,own:db.own,lists:db.lists||[],widgets:db.widgets,commands:db.commands,version:require('./package.json').version,history:db.history,mod:!!req.mod,fxVol:db.fxVol??100,fxOff:!!db.fxOff,skips,fun:db.fun,keyError,...(!req.mod&&{roles:db.roles,ach:db.ach,cd:db.cd,keys:db.keys}),obsInfo:obsState+(obsLast?' · '+obsLast:''),viewers,autoStatus,...(!req.mod&&{live:{graph:db.live.graph,obsRules:db.live.obsRules||'',hide:db.live.hide||'',rules:db.live.rules,games:db.live.games,auto:db.live.auto}}),queue:queue.map(t=>({id:t.id,title:mask(t.title),by:t.by})),others:JSON.stringify(Object.entries(db.revs||{}).filter(([k])=>k!==(req.mod||'')).sort()),perms:db.perms2,...(!req.mod&&{mods,link}),status,hasId:!!clientId(),channel:cfg.channel,botName:cfg.botName,
+  if(url==='/api'&&req.method==='GET'){res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify({settings:db.settings,rewards:db.rewards,black:db.black,off:db.off,own:db.own,lists:db.lists||[],widgets:db.widgets,commands:db.commands,version:require('./package.json').version,history:db.history,mod:!!req.mod,fxVol:db.fxVol??100,fxOff:!!db.fxOff,skips,fun:db.fun,keyError,...(!req.mod&&{roles:db.roles,ach:db.ach,cd:db.cd,keys:db.keys}),obsInfo:obsState+(obsLast?' · '+obsLast:''),viewers,autoStatus,...(!req.mod&&{live:{graph:db.live.graph,obsRules:db.live.obsRules||'',hide:db.live.hide||'',rules:db.live.rules,games:db.live.games,auto:db.live.auto}}),queue:queue.map(t=>({id:t.id,title:mask(t.title),by:t.by})),others:JSON.stringify(Object.entries(db.revs||{}).filter(([k])=>k!==(req.mod||'')).sort()),perms:db.perms2,...(!req.mod&&{mods,link}),status,hasId:!!(twitch.data?.clientId||clientId()),channel:cfg.channel,botName:cfg.botName,
     chat,game:db.game,pred:db.pred,users:Object.entries(db.users).map(([n,u])=>[n,u.points]).sort((a,b)=>b[1]-a[1])}));}
   if(url==='/api'&&req.method==='POST'&&req.headers['content-type']==='application/json'){
     let body='';req.on('data',c=>body+=c);
@@ -210,7 +291,14 @@ const handler=(req,res)=>{
       try{
         const d=JSON.parse(body);
         if(req.mod)filterMod(d,req.mod);
-        if(d.diag){if(req.mod){res.writeHead(403);return res.end();}return diagnose().then(r=>res.end(JSON.stringify(r)),()=>{res.writeHead(500);res.end();});}
+        if(d.backup){if(req.mod){res.writeHead(403);return res.end();}
+          if(d.backup.action==='check')return res.end(JSON.stringify({issues:orders.check(db)}));
+          try{const q=d.backup;
+            if(q.action==='create'){flush();store.backup('manual');}
+            if(q.action==='restore'){flush();store.restore(q.id,q.part);frozen=true;res.end(JSON.stringify({restart:true}));return setTimeout(()=>global.restartApp?global.restartApp():process.exit(0),800);}
+            return res.end(JSON.stringify({list:store.list().slice(0,60),notices:store.notices,errors:store.errors(),ops:store.ops()}));
+          }catch(e){store.log('копии',e);return res.end(JSON.stringify({error:e.message}));}}
+        if((d.give||d.refund)){const k=JSON.stringify([d.give,d.refund]);if(k===lastMoney.k&&Date.now()-lastMoney.t<1500)return res.end('Уже сделано');lastMoney={k,t:Date.now()};}
         if(d.features){if(!req.mod){db.features={...db.features,...d.features};save();}return res.end(JSON.stringify(db.features||{}));}
         if(d.chibi!==undefined){const def={on:true,bubbles:true,size:100,max:20,x:0,y:70,w:100,h:28};
           if(!req.mod&&d.chibi){const n=(k,a,z)=>Math.max(a,Math.min(z,Number(d.chibi[k])||0));db.chibi={on:!!d.chibi.on,bubbles:!!d.chibi.bubbles,size:n('size',30,300),max:n('max',1,60),x:n('x',0,95),y:n('y',0,95),w:n('w',5,100),h:n('h',0,100)};save();}
@@ -235,8 +323,68 @@ const handler=(req,res)=>{
         if(d.share)return share().then(t=>res.end(t),e=>res.end('Ошибка: '+e.message));
         if(d.unshare)return res.end(unshare());
         if(d.modpass!==undefined){const p=String(d.modpass);if(p&&p.length<8)return res.end('Пароль: минимум 8 символов');
-          cfg.modPass=p;fs.writeFileSync(CFG,JSON.stringify(cfg));modStart();return res.end(p?'Доступ модератору включён':'Доступ выключен');}
-        if(d.loginStart)return res.end(loginStart(d.loginStart));
+          cfg.modPass=p;store.write(CFG,cfg);modStart();return res.end(p?'Доступ модератору включён':'Доступ выключен');}
+        if(d.obsInfo){if(req.mod){res.writeHead(403);return res.end();}return res.end(JSON.stringify({host:db.live.obsHost||'127.0.0.1',port:db.live.obsPort||4455,hasPassword:!!db.live.obsPass}));}
+        if(d.obsAuto){if(req.mod){res.writeHead(403);return res.end();}return obsAuto().then(t=>res.end(t));}
+        if(d.obsTest){if(req.mod){res.writeHead(403);return res.end();}return obsTest(d.obsTest).then(t=>res.end(t));}
+        if(d.loginStart)return res.end(LEGACY_IMPLICIT?loginStart(d.loginStart):'Старый способ входа выключен. Нажми «Подключить Twitch».');
+        if(d.eco){if(req.mod){res.writeHead(403);return res.end();}
+          const q=d.eco,eco=require('./bot/eco');let error='',lines=[];
+          try{
+            if(q.action==='preview'||q.action==='apply'){const p=eco.plan(db,q.preset?(Object.hasOwn(eco.PRESETS,q.preset)&&eco.PRESETS[q.preset].pack):q.pack);lines=p.lines;
+              if(q.action==='apply'){flush();store.backup('before-preset');p.apply();save();flush();}}
+            if(q.action==='plan'){if(!(q.time>Date.now())||!String(q.title||'').trim())throw new Error('Укажи будущее время и название');(db.schedule||=[]).push({id:Date.now(),time:q.time,title:String(q.title).slice(0,60)});db.schedule.sort((a,z)=>a.time-z.time);save();}
+            if(q.action==='unplan'){db.schedule=(db.schedule||[]).filter(x=>x.id!==q.id);save();}
+          }catch(e){error=e.message;store.log('наборы и расписание',e);}
+          return res.end(JSON.stringify({error,lines,pack:q.action==='export'?eco.exportPack(db):undefined,schedule:db.schedule||[]}));}
+        if(d.juke){if(req.mod){res.writeHead(403);return res.end();}
+          return (async()=>{const q=d.juke,j=jukebox();let error='';
+            try{
+              if(q.action==='votes'){db.voteSkip=Math.max(0,Math.min(1000,Math.floor(+q.skip||0)));db.voteNext=!!q.next;}
+              if(q.action==='add'){const text=String(q.text||'').trim();if(!text)throw new Error('Вставь ссылку или название');
+                const id=text.match(/(?:youtu\.be\/|[?&]v=|shorts\/)([\w-]{11})/)?.[1]||await search(await linkTitle(text));j.add(q.name,{video:id,title:await music.video(id)});}
+              if(q.action==='save')j.save(q.name,[...(current?[current]:[]),...queue]);
+              if(q.action==='remove')j.remove(q.name);
+              if(q.action==='play'){for(const t of j.find(q.name)?.tracks||[])queue.push({id:nextId++,video:t.video,title:t.title,by:'стример',price:0,quiet:true});if(!current)next();else sync();}
+              if(q.action!=='state')save();
+            }catch(e){error=e.message;store.log('плейлисты',e);}
+            res.end(JSON.stringify({error,voteSkip:db.voteSkip||0,voteNext:!!db.voteNext,playlists:db.playlists||[],history:j.history()}));})();}
+        if(d.com){if(req.mod){res.writeHead(403);return res.end();}
+          const q=d.com,c=com();let error='',profile=null;
+          try{
+            if(q.action==='saveTask')c.saveTask(q.task||{});
+            if(q.action==='delTask')db.tasks=db.tasks.filter(t=>t.id!==q.id);
+            if(q.action==='season')c.newSeason();
+            const who=String(q.name||'').toLowerCase().replace(/[@\s]/g,'');
+            if(q.action==='give'&&Object.hasOwn(db.users,who)&&String(q.item||'').trim())c.give(db.users[who],String(q.item).trim().slice(0,40),'стример');
+            if(q.action==='profile'&&Object.hasOwn(db.users,who))profile=c.profile(who);
+            if(q.action==='addReward'){const r=q.reward||{};if(db.rewards.some(x=>x.name.toLowerCase()===String(r.name).toLowerCase()))throw new Error('Такая награда уже есть');db.rewards.push({name:String(r.name).slice(0,40),price:Math.max(0,+r.price||0),text:String(r.text||'').slice(0,160)});}
+            if(!['state','profile'].includes(q.action))save();
+          }catch(e){error=e.message;}
+          return res.end(JSON.stringify({error,profile,tasks:db.tasks,season:db.season,top:c.top(),types:c.TYPES,periods:c.PERIODS,templates:c.TEMPLATES}));}
+        if(d.hub){if(req.mod){res.writeHead(403);return res.end();}
+          const q=d.hub,W=widgets.LIST;
+          if(Object.hasOwn(W,q.id)){
+            if(q.action==='set')widgets.set(db,q.id,q.values||{});
+            if(q.action==='reset')widgets.reset(db,q.id);
+            if(q.action==='undo')widgets.undo(db,q.id);
+            if(q.action!=='state'&&q.action!=='check'){save();sync();}
+          }
+          const list=Object.entries(W).map(([id,w])=>({id,name:w.name,what:w.what,size:w.size,fields:w.fields,url:'http://localhost:'+PORT+w.path,values:widgets.get(db,id),canUndo:!!db.widgetUndo?.[id],
+            open:clients.some(x=>x.page&&x.page!=='preview'&&new URL(x.page,'http://x').pathname===w.path),file:fs.existsSync(path.join(__dirname,'public',{music:'music',alerts:'alerts',chibi:'chibi',viewers:'viewers',chatbox:'chat'}[id]+'.html'))}));
+          return res.end(JSON.stringify({list}));}
+        if(d.music){if(req.mod){res.writeHead(403);return res.end();}
+          return musicAction(d.music).then(x=>res.end(JSON.stringify(x))).catch(e=>{store.log('музыка',e);res.writeHead(500);res.end();});}
+        if(d.bot){if(req.mod){res.writeHead(403);return res.end();}
+          return Promise.resolve(['start','stop','restart','reconnect','check'].includes(d.bot)?control[d.bot]():null).then(out=>
+            res.end(JSON.stringify({running:control.running,status,message:typeof out==='string'?out:'',checks:Array.isArray(out)?out:null,errors:store.errors()}))).catch(e=>{store.log('управление ботом',e);res.writeHead(500);res.end();});}
+        if(d.auth){if(req.mod){res.writeHead(403);return res.end();}
+          const a=d.auth,pub=require('./package.json').twitchClientId||a.clientId||cfg.publicClientId||twitch.data?.clientId||cfg.clientId;
+          const reply=()=>res.end(JSON.stringify({...twitch.state(),clientId:pub||'',built:!!require('./package.json').twitchClientId,legacy:!twitch.data&&!!cfg.token,secure:!!global.secure,status}));
+          if(a.action==='start'){if(a.clientId){cfg.publicClientId=String(a.clientId).trim();store.write(CFG,cfg);}return twitch.start(pub).then(reply);}
+          if(a.action==='cancel')twitch.cancel();
+          if(a.action==='open'){const u=String(twitch.state().url||'');if(u.startsWith('https://www.twitch.tv/'))require('child_process').execFile('rundll32',['url.dll,FileProtocolHandler',u],e=>e&&store.log('браузер',e.code));}
+          return reply();}
         if(d.login)return loginEnd(d.login).then(t=>res.end(t),()=>res.end('Нет связи с Twitch'));
         if(d.settings)for(const k in db.settings){const n=Number(d.settings[k]);if(d.settings[k]!==undefined&&n>=0)db.settings[k]=n;}
         if(d.rewards)db.rewards=d.rewards;
@@ -246,7 +394,7 @@ const handler=(req,res)=>{
         if(d.ban&&current){db.black.push(current.video);log(`В чёрный список: «${current.title}»`);next();}
         const to=String(d.give?.name||'').trim().replace('@','').toLowerCase(),n=Number(d.give?.n);
         if(to&&Number.isInteger(n))give(to,n);
-        if(d.cfg){cfg={...cfg,channel:d.cfg.channel,botName:d.cfg.botName,token:d.cfg.token||cfg.token};fs.writeFileSync(CFG,JSON.stringify(cfg));connect();}
+        if(d.cfg){if(d.cfg.token)twitch.forget();cfg={...cfg,channel:d.cfg.channel,botName:d.cfg.botName,token:d.cfg.token||cfg.token};store.write(CFG,cfg);connect();}
         if(d.test){const bad=[d.test.image,d.test.sound].find(v=>v&&!/^(\/media\/|https?:\/\/)/.test(v));
           if(bad)return res.end('Это не ссылка: выбери файл кнопкой «Выбрать»');send('alert',{by:'Тест',reward:d.test});return res.end(clients.some(x=>x.alerts&&x.old)?'В OBS открыт СТАРЫЙ виджет: удали источник /widget и добавь заново':clients.some(x=>x.alerts)?'Тест отправлен в OBS, версия '+VER:'Виджет наград не открыт: добавь источник /widget в OBS');}
         if(d.chat?.trim()){
@@ -288,7 +436,7 @@ const handler=(req,res)=>{
         if(d.black)checkQueue();
         if(d.skip)next();
         if(d.ended&&current?.id===d.ended)next();
-        if(d.failed&&current?.id===d.failed){const h=db.history.find(x=>x.track===current.id);if(h)h.done=true;why(current,PLAYER[d.code]||'ошибка плеера');user(current.by).points+=current.price;next();}
+        if(d.failed&&current?.id===d.failed)atomic(()=>{const h=db.history.find(x=>x.track===current.id),paid=h&&h.done;if(h)h.done=true;why(current,PLAYER[d.code]||'ошибка плеера');if(!paid)user(current.by).points+=current.price;next();});
         db.settings.minutes=Math.max(1,db.settings.minutes);db.settings.volume=Math.min(100,db.settings.volume);
         const now=fxKeys(),gone=had.filter(x=>!now.includes(x)).map(x=>JSON.parse(x));
         if(d.drop2)gone.push(d.drop2);
@@ -299,7 +447,7 @@ const handler=(req,res)=>{
         const changed=Object.keys(WHAT).filter((k,i)=>JSON.stringify(db[k])!==before[i]);
         if(changed.length){const by=req.mod||'';db.revs=db.revs||{};db.revs[by]=(db.revs[by]||0)+1;if(by)log(`Модер ${by} изменил: ${changed.map(k=>WHAT[k]).join(', ')}`);}
         save();sync();res.end('ok');
-      }catch{res.writeHead(400);res.end();}
+      }catch(e){store.log('панель',e);res.writeHead(400);res.end('Не получилось, подробности в журнале ошибок');}
     });
   }
   if(pages[url]){res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'});return res.end(fs.readFileSync(path.join(__dirname,'public',pages[url]),'utf8').replace('__VER__',VER).replace('<meta charset="utf-8">',()=>'<meta charset="utf-8"><script>window.LAYOUT='+JSON.stringify(req.mod?'':db.layout||'').replace(/</g,'\\u003c')+'</script>'));}
@@ -308,6 +456,8 @@ const handler=(req,res)=>{
 http.createServer(handler).listen(PORT,'localhost',()=>console.log('Панель: http://localhost:3000'));
 // Вход для модератора по паролю
 let modServer=null;
+// сравнение за постоянное время, чтобы пароль нельзя было подобрать по задержкам
+const same=(a,z)=>{const h=t=>require('crypto').createHash('sha256').update(String(t)).digest();return require('crypto').timingSafeEqual(h(a),h(z));};
 function modStart(){
   modServer?.close();modServer?.closeAllConnections();modServer=null;
   if(!cfg.modPass)return;
@@ -315,9 +465,9 @@ function modStart(){
   modServer=http.createServer((req,res)=>{
     const [who,...p]=Buffer.from((req.headers.authorization||'').slice(6),'base64').toString().split(':');
     if(Date.now()<until){res.writeHead(429);return res.end('Too many attempts');}
-    if(p.join(':')!==cfg.modPass){if(req.headers.authorization&&++fails>=10){fails=0;until=Date.now()+600000;}res.writeHead(401,{'WWW-Authenticate':'Basic realm="bot"'});return res.end();}
+    if(!same(p.join(':'),cfg.modPass)){if(req.headers.authorization&&++fails>=10){fails=0;until=Date.now()+600000;}res.writeHead(401,{'WWW-Authenticate':'Basic realm="bot"'});return res.end();}
     req.mod=who.slice(0,25)||'mod';mods[req.mod]=Date.now();handler(req,res);
-  }).listen(3001,'127.0.0.1');
+  }).listen(Number(process.env.BOT_MOD_PORT??3001),'127.0.0.1');
 }
 modStart();
 connect();
@@ -383,9 +533,9 @@ function settle(win){
 }
 function refund(id){
   const h=db.history.find(x=>x.id===id);if(!h?.cost||h.done)return;
-  pay(h.user,h.cost);h.done=true;h.text+=' (возвращено)';
+  atomic(()=>{pay(h.user,h.cost);h.done=true;h.text+=' (возвращено)';
   if(h.track){queue=queue.filter(t=>t.id!==h.track);if(current?.id===h.track)next();}
-  save();
+  save();});
 }
 let live=false;
 setInterval(async()=>{
@@ -400,7 +550,7 @@ setInterval(()=>{if(db.game?.type==='raffle'&&Date.now()>db.game.ends)finish();s
 
 // Статистика
 function st(n){return user(n).st||(user(n).st={snap:{points:user(n).points,honest:user(n).points},first:Date.now(),msg:0,rep:0,ch:0,cmd:0,song:0,skip:0,rew:0,au:0,auSpent:0,auWin:0,pred:0,predWin:0,raf:0,rafWin:0,log:[]});}
-function ev(n,field,text){const s=st(n);if(field)s[field]++;if(text){s.log.unshift({t:Date.now(),text});s.log.length=Math.min(s.log.length,200);}s.last=Date.now();}
+function ev(n,field,text){if(field)bus.emit('viewer:event',n,field,1);const s=st(n);if(field)s[field]++;if(text){s.log.unshift({t:Date.now(),text});s.log.length=Math.min(s.log.length,200);}s.last=Date.now();}
 const KEYS=['msg','rep','ch','cmd','rew','au','auSpent','auWin','pred','predWin','raf','rafWin','song','skip'];
 function stats(){return Object.keys(db.users).map(name=>{const u=db.users[name],x=st(name),adj=x.adj||{},h={points:Math.max(0,u.points-(adj.points||0)),streak:u.streak||0},e={points:u.points,streak:(u.streak||0)+(u.adj||0)};
   for(const k of KEYS){h[k]=x[k];e[k]=x[k]+(adj[k]||0);}
@@ -413,31 +563,11 @@ function streak(d){const u=user(d.name),h=u.streak||0;
 setInterval(save,30000);
 
 // Вход через Twitch
+const LEGACY_IMPLICIT=false; // включать только для отладки, пока новый вход не проверен на настоящем аккаунте
 let loginState='';
 const clientId=()=>cfg.clientId||require('./package.json').twitchClientId||'';
-// Проверка подключений. В журнал пишем только причину, без токенов и паролей
-async function diagnose(){
-  const item=(state,text)=>({state,text}),r={configured:!!(token&&cfg.botName&&channel)};
-  const probe=async(name,url,opt)=>{try{const x=await fetch(url,{...opt,signal:AbortSignal.timeout(7000)});return x;}catch(e){fs.appendFileSync(path.join(DIR,'diag.log'),`${new Date().toISOString()} ${name}: ${e.name} ${e.cause?.code||''}\n`);return null;}};
-  if(!clientId())r.twitch=item('todo','не указан Client ID');
-  else if(!token)r.twitch=item('todo','ещё не выполнен вход');
-  else{const x=await probe('twitch','https://id.twitch.tv/oauth2/validate',{headers:{Authorization:'OAuth '+token}});
-    r.twitch=!x?item('err','нет связи с Twitch, проверь интернет'):x.ok?item('ok','вход действует'):item('err','вход устарел, нажми «Войти через Twitch» ещё раз');}
-  r.bot=status.startsWith('Подключён')?item('ok',status):item(token?'err':'todo',status.startsWith('Ошибка')?'бот не смог зайти в чат: войди через Twitch заново':status);
-  const [yt,sp,sc]=await Promise.all([probe('youtube','https://www.youtube.com/'),probe('spotify','https://open.spotify.com/'),probe('soundcloud','https://soundcloud.com/')]);
-  r.youtube=yt?item('ok','поиск треков: YouTube отвечает'):item('err','YouTube не отвечает, заказы треков не найдутся');
-  r.links=sp&&sc?item('ok','сайты Spotify и SoundCloud открываются'):item('err',`не открывается: ${[!sp&&'Spotify',!sc&&'SoundCloud'].filter(Boolean).join(', ')}`);
-  r.music=!yt?item('err','YouTube недоступен'):r.bot.state==='ok'?item('ok','заказы принимаются'):item('todo','сначала подключи бота');
-  r.rewards=db.rewards.length?item('ok','наград: '+db.rewards.length):item('todo','нет ни одной награды');
-  const on=p=>clients.some(c=>c.page.includes(p));
-  r.player=on('/music')?item('ok','плеер открыт'):item('todo','плеер не открыт в OBS или браузере');
-  r.widgets=on('/widget')||on('/chibi')?item('ok','виджет подключён'):item('todo','ни один виджет не открыт');
-  r.obs=obsState.startsWith('Связь с OBS есть')?item('ok','связь есть'):item(db.live.obsPass?'err':'todo','OBS закрыт, выключен WebSocket или неверный пароль');
-  r.clips=item(global.openFolder?'ok':'todo',global.openFolder?'нарезки встроены в приложение':'нарезки доступны только в установленном приложении');
-  return r;
-}
 function loginStart(d){
-  if(d.clientId){cfg.clientId=String(d.clientId).trim();fs.writeFileSync(CFG,JSON.stringify(cfg));}
+  if(d.clientId){cfg.clientId=String(d.clientId).trim();store.write(CFG,cfg);}
   if(!clientId())return 'Впиши Client ID (один раз) и нажми ещё раз';
   if(d.channel!==undefined)cfg.channel=String(d.channel);
   loginState=require('crypto').randomBytes(16).toString('hex');
@@ -452,7 +582,7 @@ async function loginEnd(d){
   if(!r.ok)return 'Twitch не принял вход, попробуй ещё раз';
   const {login}=await r.json();
   cfg={...cfg,channel:cfg.channel||login,botName:login,token:d.token};
-  fs.writeFileSync(CFG,JSON.stringify(cfg));connect();
+  store.write(CFG,cfg);connect();
   return 'Готово! Бот подключён как '+login+'. Эту вкладку можно закрыть.';
 }
 
@@ -510,7 +640,7 @@ async function shareNgrok(){
   tunnel.on('exit',()=>{tunnel=null;link='Не получилось: '+(out.match(/ERR_NGROK_\d+/)?.[0]||'связь прервалась');});
   return 'Ссылка появится ниже';
 }
-const autoShare=on=>{cfg.share=on;fs.writeFileSync(CFG,JSON.stringify(cfg));};
+const autoShare=on=>{cfg.share=on;store.write(CFG,cfg);};
 if(cfg.share)setTimeout(()=>share().catch(e=>console.log(e.message)),1000);
 
 // Шаблоны: {count} {user} {ник} и свои списки
@@ -570,21 +700,7 @@ function drop(id){const h=db.history.find(x=>x.track===id);if(h)refund(h.id);que
 // Ссылки других сервисов: берём название и ищем на YouTube
 const info=new Map(); // ссылка -> сервис и обложка
 async function linkTitle(text){
-  let url;try{url=new URL(text.trim());}catch{return text;}
-  const host=url.hostname.replace(/^(www|m|on|open)\./,'');
-  if(!/^(spotify\.com|music\.yandex\.(ru|com|by|kz)|vk\.(com|ru)|soundcloud\.com)$/.test(host))return text;
-  url.protocol='https:';
-  let title,cover;
-  const source=/spotify/.test(host)?'Spotify':/yandex/.test(host)?'Яндекс.Музыка':/soundcloud/.test(host)?'SoundCloud':'VK Музыка';
-  if(url.hostname==='soundcloud.com'){const j=await(await fetch('https://soundcloud.com/oembed?format=json&url='+encodeURIComponent(url))).json();title=j.title;cover=j.thumbnail_url;}
-  else{
-    const html=await(await fetch(url,{headers:{'User-Agent':'facebookexternalhit/1.1','Accept-Language':'ru'}})).text();
-    const og=k=>html.match(new RegExp('property="og:'+k+'" content="([^"]*)"'))?.[1];
-    title=og('title');cover=og('image')?.replace('%%','400x400').replace(/^\/\//,'https://').replace(/&amp;/g,'&');if(title&&host==='spotify.com')title+=' '+(og('description')||'').split('·')[0];
-  }
-  if(!title||/captcha|вконтакте|^vk\b|web player|not found|^яндекс[ .]музыка/i.test(title))throw new Error('нет названия');
-  info.set(text,{source,cover});
-  return title.replace(/&amp;/g,'&').replace(/&#0?39;|&#x27;/g,"'").replace(/&quot;/g,'"');
+  const r=await music.title(text);if(r.source)info.set(text,{source:r.source,cover:r.cover});return r.title;
 }
 
 // История стримов
@@ -599,12 +715,37 @@ function seat(n){const x=db.sessions.at(-1);x.v=x.v||{};return x.v[n]||(x.v[n]={
 
 // OBS, запрещённые категории, автокатегория
 db.live={obsPass:'',rules:'',auto:false,games:'gta5.exe = Grand Theft Auto V\nterraria.exe = Terraria',...db.live};
+const obsUrl=(h=db.live.obsHost,p=db.live.obsPort)=>`ws://${h||'127.0.0.1'}:${p||4455}`;
+let obsSocket=null;
+function obsTest(d){
+  const host=String(d.host||'127.0.0.1').trim(),port=Number(d.port||4455),password=String(d.password||'').trim()||db.live.obsPass||'';
+  if(!/^[a-zA-Z0-9.-]{1,100}$/.test(host))return Promise.resolve('❌ Адрес написан неверно. Пример: 127.0.0.1');
+  if(!Number.isInteger(port)||port<1||port>65535)return Promise.resolve('❌ Порт это число, обычно 4455');
+  return new Promise(done=>{
+    let ws,timer;const end=text=>{clearTimeout(timer);ws?.terminate();done(text);};
+    try{const WS=require(require.resolve('ws',{paths:[path.dirname(process.env.TMI||require.resolve('tmi.js'))]}));ws=new WS(obsUrl(host,port));}catch(e){store.log('проверка OBS',e);return end('❌ Не получилось начать проверку, подробности в журнале ошибок');}
+    const hash=t=>require('crypto').createHash('sha256').update(t).digest('base64');
+    timer=setTimeout(()=>end('❌ OBS не отвечает. Проверь адрес и что брандмауэр не блокирует OBS.'),5000);
+    ws.on('error',()=>end('❌ Не удалось подключиться. Открой OBS, включи сервер WebSocket и проверь порт.'));
+    ws.on('close',code=>end(code===4009?'❌ Пароль не подходит. Скопируй его из OBS ещё раз.':`❌ OBS закрыл соединение (код ${code})`));
+    ws.on('message',m=>{const {op,d:x}=JSON.parse(m),a=x.authentication;
+      if(op===0){if(a&&!password)return end('❌ OBS просит пароль, а он не указан.');ws.send(JSON.stringify({op:1,d:{rpcVersion:1,...(a&&{authentication:hash(hash(password+a.salt)+a.challenge)})}}));}
+      if(op===2){Object.assign(db.live,{obsHost:host,obsPort:port,obsPass:password});save();flush();obsSocket?.terminate();end('✅ Подключение есть. Настройки сохранены.');}});
+  });
+}
+// Пароль берётся из настроек OBS на этом компьютере только по нажатию кнопки и на экран не выводится
+async function obsAuto(){
+  let c;try{c=JSON.parse(fs.readFileSync(path.join(process.env.APPDATA||'','obs-studio','plugin_config','obs-websocket','config.json'),'utf8').replace(/^\uFEFF/,''));}
+  catch{return '❌ Настройки OBS на этом компьютере не найдены. Открой OBS, включи сервер WebSocket и впиши пароль вручную.';}
+  if(c.server_enabled===false)return '⚠️ В OBS выключен сервер WebSocket: «Сервис» → «Настройки сервера WebSocket» → «Включить», затем нажми кнопку ещё раз.';
+  return obsTest({host:'127.0.0.1',port:c.server_port,password:c.server_password});
+}
 async function obs(requestType,requestData){
   if(!on('obs'))throw new Error('OBS выключен в функциях');
   const WS=require(require.resolve('ws',{paths:[path.dirname(process.env.TMI||require.resolve('tmi.js'))]})),crypto=require('crypto');
   const hash=t=>crypto.createHash('sha256').update(t).digest('base64');
   return new Promise((ok,no)=>{
-    const ws=new WS('ws://127.0.0.1:4455'),end=(f,v)=>{clearTimeout(t);ws.terminate();f(v);},t=setTimeout(()=>end(no,new Error('OBS не отвечает')),5000);
+    const ws=new WS(obsUrl()),end=(f,v)=>{clearTimeout(t);ws.terminate();f(v);},t=setTimeout(()=>end(no,new Error('OBS не отвечает')),5000);
     ws.on('error',()=>end(no,new Error('OBS недоступен: включи WebSocket-сервер')));
     ws.on('close',code=>end(no,new Error(code!==4009?'OBS закрыл соединение (код '+code+')':db.live.obsPass?'Пароль OBS не подходит: скопируй его из OBS заново':'Пароль OBS не сохранён: впиши его в поле выше')));
     ws.on('message',m=>{const {op,d}=JSON.parse(m),a=d.authentication;
@@ -645,7 +786,8 @@ async function setCategory(name,exact){
   const game=(await helix('games?name='+encodeURIComponent(name)))[0]||(!exact&&(await helix('search/categories?first=1&query='+encodeURIComponent(name)))[0]);
   const [b]=await helix('users?login='+channel);if(!game||!b)return false;
   const r=await fetch('https://api.twitch.tv/helix/channels?broadcaster_id='+b.id,{method:'PATCH',headers:{Authorization:'Bearer '+token,'Client-Id':auth.client_id,'Content-Type':'application/json'},body:JSON.stringify({game_id:game.id})});
-  if(!r.ok)throw new Error('Twitch не дал сменить категорию, войди через Twitch заново');
+  if(r.status===401)twitch.refresh(); // следующая попытка пойдёт с новым токеном
+  if(!r.ok)throw new Error('Twitch не дал сменить категорию, попробуй ещё раз через минуту');
   log('Категория: '+game.name);save();await onCategory(game.name);return true;
 }
 let lastGame='',autoStatus='';
@@ -699,7 +841,7 @@ function rtc(req,res){
     if(d.answer){if(req.mod){res.writeHead(403);return res.end();}rtcWait.get(d.id)?.end(d.answer);rtcWait.delete(d.id);return res.end('ok');}
     const id=require('crypto').randomUUID();rtcWait.set(id,res);obs('StartVirtualCam').catch(()=>{});
     send('rtc',{id,offer:String(d.offer)});setTimeout(()=>{if(rtcWait.delete(id)){res.writeHead(504);res.end();}},15000);
-  }catch{res.writeHead(400);res.end();}});
+  }catch(e){store.log('панель',e);res.writeHead(400);res.end('Не получилось, подробности в журнале ошибок');}});
 }
 
 // OBS: сцены, источники, триггеры; счётчик зрителей
@@ -715,7 +857,7 @@ function obsDo(d){
   if(d.type==='mute')return obs('ToggleInputMute',{inputName:d.name});
   return obs('SetInputVolume',{inputName:d.name,inputVolumeMul:Math.max(0,Math.min(1,d.value/100))});
 }
-const fired={};let obsState='Нет связи с OBS: проверь пароль на вкладке «Эфир»',obsLast='';
+const fired={};let obsState='Нет связи с OBS: открой «Мастер подключения OBS»',obsLast='';
 const sleep=sec=>new Promise(r=>setTimeout(r,Math.min(3600,Math.max(0,+sec||0))*1000));
 async function act(cmd){
   const [verb,...rest]=String(cmd).split(' '),v=verb.toLowerCase(),arg=rest.join(' ');
@@ -741,10 +883,11 @@ async function trigger(event){
   for(const n of starts){if(Date.now()-fired[n.id]<2000)continue;fired[n.id]=Date.now();run(n.id,[n.id]);}
 }
 function obsListen(){
-  let ws;const again=()=>setTimeout(obsListen,10000);
-  try{const WS=require(require.resolve('ws',{paths:[path.dirname(process.env.TMI||require.resolve('tmi.js'))]}));ws=new WS('ws://127.0.0.1:4455');}catch{return;}
+  let ws;obsSocket=null;const again=()=>setTimeout(obsListen,10000);
+  try{const WS=require(require.resolve('ws',{paths:[path.dirname(process.env.TMI||require.resolve('tmi.js'))]}));ws=new WS(obsUrl());}catch{return;}
   const hash=t=>require('crypto').createHash('sha256').update(t).digest('base64');
-  ws.on('error',()=>{});ws.on('close',()=>{obsState='Нет связи с OBS: проверь пароль на вкладке «Эфир»';again();});
+  obsSocket=ws;
+  ws.on('error',()=>{});ws.on('close',()=>{obsState='Нет связи с OBS: открой «Мастер подключения OBS»';again();});
   ws.on('message',async m=>{const {op,d}=JSON.parse(m),a=d.authentication;
     if(op===0)ws.send(JSON.stringify({op:1,d:{rpcVersion:1,...(a&&{authentication:hash(hash((db.live.obsPass||'')+a.salt)+a.challenge)})}}));
     if(op===2)obsState='Связь с OBS есть';
@@ -856,8 +999,8 @@ function why(track,reason,words){
 const PLAYER={2:'неверная ссылка',5:'плеер не смог воспроизвести',100:'видео удалено или закрыто',101:'автор запретил встраивать видео',150:'автор запретил встраивать видео'};
 function checkQueue(){
   const bad=[current,...queue].filter(t=>t&&badWords(t.video,t.title).length);
-  for(const t of bad){if(t.price){user(t.by).points+=t.price;const h=db.history.find(x=>x.track===t.id);if(h)h.done=true;}why(t,'запрещённые слова в названии',badWords(t.video,t.title));}
-  queue=queue.filter(t=>!bad.includes(t));if(bad.includes(current))next();else sync();
+  atomic(()=>{for(const t of bad){if(t.price){user(t.by).points+=t.price;const h=db.history.find(x=>x.track===t.id);if(h)h.done=true;}why(t,'запрещённые слова в названии',badWords(t.video,t.title));}
+  queue=queue.filter(t=>!bad.includes(t));if(bad.includes(current))next();else sync();});
 }
 
 // Игры на баллы
@@ -882,7 +1025,7 @@ function casino(name,typed,args){
   const bet=Math.floor(+args[0]);
   if(!(bet>0)||bet>f.max||bet>u.points){say(`@${name}, ставка от 1 до ${Math.min(f.max,u.points)}`);return true;}
   if(hands[name]){say(`@${name}, сначала закончи партию: !ещё или !хватит`);return true;}
-  if(Date.now()-(played[name]||0)<10000)return true;played[name]=Date.now();
+  if(Date.now()-(played[name]||0)<10000)return true;played[name]=Date.now();bus.emit('viewer:event',name,'games',1);
   const x=+String(args[1]||2).replace(',','.');
   if(game==='rocket'&&!(x>=1.1&&x<=50)){say(`@${name}, пиши: !ракетка ставка икс (от 1.1 до 50)`);return true;}
   u.points-=bet;

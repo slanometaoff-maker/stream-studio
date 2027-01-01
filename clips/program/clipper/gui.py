@@ -414,6 +414,7 @@ class App(tk.Tk):
         self.btn_layout = ttk.Button(lay, text="Раскладка: вебка и игра…",
                                      command=self._open_layout)
         self.btn_layout.pack(side="left")
+        ttk.Button(lay, text="Расставить на кадре", command=self._open_output).pack(side="left", padx=(8, 0))
         self.layout_label = ttk.Label(lay, text="", style="Muted.TLabel")
         self.layout_label.pack(side="left", padx=12)
         self._refresh_layout_label()
@@ -1127,6 +1128,14 @@ class App(tk.Tk):
         self._lock_target(False)
 
     # ---------------------------------------------------------------- окна
+    def _open_output(self):
+        layout = self.settings.get("layout") or {}
+        if not (layout.get("cam") and layout.get("game")):
+            messagebox.showinfo("Расстановка", "Сначала нажми «Раскладка: вебка и игра» и обведи вебку и игру на стриме.", parent=self)
+            return
+        from .outlayout import OutputDialog
+        OutputDialog(self)
+
     def _open_layout(self):
         if not self.video_path:
             messagebox.showinfo("Запись", "Сначала скачай запись стрима (или выбери файл): "
@@ -2185,6 +2194,8 @@ class LayoutDialog(tk.Toplevel):
     def _preview(self):
         try:
             layout = self._layout_dict()
+            old = self.app.settings.get("layout") or {}
+            layout.update({k: old[k] for k in ("out", "sub_y") if k in old})
         except ValueError as e:
             messagebox.showinfo("Раскладка", str(e), parent=self)
             return

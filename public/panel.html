@@ -74,7 +74,7 @@ for(const [k,p] of [['name','Название'],['price','Цена'],['text','Т
 const x=document.createElement('button');x.textContent='Удалить';x.onclick=()=>d.remove();x.addEventListener('click',()=>$('save').click());const test=document.createElement('button');test.textContent='Проверить в OBS';
 test.onclick=async()=>{const reward=Object.fromEntries([...d.querySelectorAll('input')].map(i=>[i.dataset.k,i.value]));$('ok').textContent=await(await post({test:reward})).text()};const ed=document.createElement('button');ed.textContent='Настроить на экране';ed.onclick=()=>edit(d);const halt=document.createElement('button');halt.textContent='⏹';halt.title='Остановить эту награду';halt.onclick=()=>{const v=k=>d.querySelector('[data-k='+k+']').value.trim();post({drop2:{name:v('name'),image:v('image')}})};d.append(ed,test,halt,x);$('list').append(d)}
 fetch('/api').then(r=>r.json()).then(d=>{for(const k in names){const l=document.createElement('label');l.textContent=names[k];const i=document.createElement('input');i.type='number';i.id=k;i.value=d.settings[k];l.append(i);$('set').append(l)}d.rewards.forEach(row);$('ver').textContent=d.version;document.title='Twitch Bot '+d.version;const tag=document.createElement('b');tag.textContent='v'+d.version;document.querySelector('nav')?.append(tag);
-for(const [k,t] of Object.entries({help:'Список команд',bet:'Ставка на аукционе',predict:'Прогноз',points:'Мои баллы',bonus:'Бонус',rewards:'Список наград',buy:'Купить награду',order:'Заказ музыки',song:'Что играет',queue:'Очередь',skip:'Скип',volume:'Громкость',streak:'Моя серия',role:'Моя роль',ach:'Мои ачивки',give:'Дать баллы'})){const l=document.createElement('label');l.textContent=t;const i=document.createElement('input');i.dataset.c=k;i.value=d.commands[k];l.append(i);const on=document.createElement('input');on.type='checkbox';on.dataset.off=k;on.checked=!d.off[k];on.title='Включена';l.prepend(on);$('cmds').append(l)}
+for(const [k,t] of Object.entries({help:'Список команд',bet:'Ставка на аукционе',predict:'Прогноз',points:'Мои баллы',bonus:'Бонус',rewards:'Список наград',buy:'Купить награду',order:'Заказ музыки',song:'Что играет',queue:'Очередь',skip:'Скип',volume:'Громкость',streak:'Моя серия',role:'Моя роль',ach:'Мои ачивки',vote:'Голос за трек',voteskip:'Голос за пропуск',profile:'Профиль',level:'Уровень',tasks:'Задания',inventory:'Инвентарь',season:'Сезон',give:'Дать баллы'})){const l=document.createElement('label');l.textContent=t;const i=document.createElement('input');i.dataset.c=k;i.value=d.commands[k];l.append(i);const on=document.createElement('input');on.type='checkbox';on.dataset.off=k;on.checked=!d.off[k];on.title='Включена';l.prepend(on);$('cmds').append(l)}
 d.own.forEach(ownRow);d.widgets.forEach(widgetRow);$('black').value=d.black.join('\n');$('channel').value=d.channel;$('botName').value=d.botName});
 function list(id,a){$(id).replaceChildren(...a.map(t=>{const e=document.createElement('div');e.textContent=t;return e}))}
 async function refresh(){const d=await(await fetch('/api')).json();$('status').textContent=d.status;
@@ -407,16 +407,16 @@ player=new Twitch.Player(box,{width:'100%',height:420,parent:[host],autoplay:tru
 player.addEventListener(Twitch.Player.READY,()=>player.setVolume($('pvol').value/100))}
 async function go(time){vod=await(await fetch('/vod')).json();if(!vod.id){$('pmsg').textContent='Перемотка работает во время стрима, если на Twitch включено сохранение записей';return}
 $('pmsg').textContent='';if(time>=elapsed()-40)return open();const t=Math.max(0,time);if(at===null)open(t);else{at=t;player.seek(t)}}
-const now=()=>at===null?(vod.start?elapsed():1e9):player.getCurrentTime();
+const now=()=>at===null?(vod.start?elapsed():1e9):(player?.getCurrentTime?.()||0);
 $('pp').onclick=()=>player&&(player.isPaused()?player.play():player.pause());
 $('pvol').oninput=()=>{player?.setMuted(false);player?.setVolume($('pvol').value/100)};
-$('back').onclick=async()=>{vod=await(await fetch('/vod')).json();go((at===null?elapsed():player.getCurrentTime())-30)};
-$('fwd').onclick=()=>at!==null&&go(player.getCurrentTime()+30);$('golive').onclick=()=>open();
+$('back').onclick=async()=>{if(!player)return alert('Плеер записи ещё не открыт: он появляется во время стрима');vod=await(await fetch('/vod')).json();go((at===null?elapsed():(player?.getCurrentTime?.()||0))-30)};
+$('fwd').onclick=()=>at!==null&&go((player?.getCurrentTime?.()||0)+30);$('golive').onclick=()=>open();
 $('seek').onchange=async()=>{vod=await(await fetch('/vod')).json();go($('seek').value/1000*elapsed())};
 let where=null;setInterval(()=>{const s=$('player').closest('section'),here=s.hidden?null:s.parentElement;
 if(here!==where){where=here;$('player').textContent='';$('tchat').textContent='';player=null;
 if(here&&channel){open();const f=document.createElement('iframe');f.src=`https://www.twitch.tv/embed/${channel}/chat?parent=${host}&darkpopout`;f.style.cssText='width:100%;height:100%;border:0';$('tchat').append(f)}}
-if(player&&vod.start&&document.activeElement!==$('seek')){$('seek').max=1000;$('seek').value=at===null?1000:player.getCurrentTime()/elapsed()*1000}},1000);
+if(player&&vod.start&&document.activeElement!==$('seek')){$('seek').max=1000;$('seek').value=at===null?1000:(player?.getCurrentTime?.()||0)/elapsed()*1000}},1000);
 const js=document.createElement('script');js.src='https://player.twitch.tv/js/embed/v1.js';js.onload=()=>where=null;document.head.append(js);
 fetch('/api').then(r=>r.json()).then(d=>{channel=d.channel.toLowerCase().replace(/[#@\s]/g,'');$('popout').href=`https://www.twitch.tv/popout/${channel}/chat`;where=null})}</script>
 <script>{
@@ -571,7 +571,7 @@ tick();setInterval(tick,1000)}</script>
 b.onclick=()=>window.open('https://github.com/slanometaoff-maker/stream-studio/issues/new?title='+encodeURIComponent('Помощь / поломка / идея: ')+'&body='+encodeURIComponent('Опиши, что случилось или что добавить. Это сообщение увидят все, не пиши пароли и токены.'));
 document.getElementById('home').append(b)}</script>
 <dialog id="feat"><h3>Функции</h3><p>Сними галочку, чтобы отключить. Включить можно в любой момент.</p><div></div><button onclick="this.closest('dialog').close()">Готово</button></dialog>
-<script>{const L={clips:['Нарезки'],points:['Баллы','Баллы и цены','Свои награды','Баллы зрителей','Аукцион','Прогнозы','Игры'],raffle:['Розыгрыш'],auction:['Аукцион'],predict:['Прогнозы'],games:['Игры'],streakmsg:['Сообщения о сериях в чат'],music:['Музыка'],obs:['OBS']};
+<script>{const L={clips:['Нарезки'],points:['Баллы','Баллы и цены','Свои награды','Баллы зрителей','Аукцион','Прогнозы','Игры'],raffle:['Розыгрыш'],auction:['Аукцион'],predict:['Прогнозы'],games:['Игры'],streakmsg:['Сообщения о сериях в чат'],taskmsg:['Сообщения о заданиях в чат'],music:['Музыка'],obs:['OBS']};
 const home=document.getElementById('home'),dlg=document.getElementById('feat'),btn=document.createElement('button');let F={};
 const send=v=>fetch('/api',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({features:v})}).then(r=>r.json());
 function show(){window.offSections=new Set();for(const k in L)if(F[k]===false)L[k].forEach(s=>s!=='Баллы'&&offSections.add(s));
@@ -622,4 +622,13 @@ const i=d.names.indexOf(d.target),[a,b]=secs[i];go.disabled=true;win.textContent
 angle=Math.ceil(angle/360)*360+360*Math.max(3,Math.round(d.sec))-(a+(b-a)*(.15+Math.random()*.7));w.offsetWidth;w.style.transition=`transform ${d.sec}s cubic-bezier(.15,.7,.1,1)`;w.style.transform=`rotate(${angle}deg)`;
 timer=setTimeout(()=>{if(d.win){win.textContent='🏆 Победил: '+d.win;go.disabled=false;bar.hidden=true}else{win.textContent='💀 Выбывает: '+d.target;rows[i].className='gone';go.disabled=false}},d.sec*1000+300)};
 document.getElementById('rtest').addEventListener('click',()=>bar.hidden=true)}</script>
-<script src="/setup.js"></script>
+<script src="/backup.js"></script>
+<script src="/connect.js"></script>
+<script src="/control.js"></script>
+<script src="/music-setup.js"></script>
+<script src="/widgets-hub.js"></script>
+<script src="/community.js"></script>
+<style>#home{overflow:auto;justify-content:safe center;gap:8px;padding:16px;box-sizing:border-box}#home>*{flex:none}#home h1{margin:0}#cards button{padding:22px 12px}</style>
+<script src="/music-extra.js"></script>
+<script src="/help.js"></script>
+<script src="/home.js"></script>

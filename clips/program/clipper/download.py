@@ -99,6 +99,11 @@ def download_vod(url, max_height, progress, cancel):
             if not cands:
                 raise RuntimeError("Скачивание закончилось, но файл не найден.")
             path = cands[0]
+    try:   # время начала стрима нужно, чтобы сопоставить запись с чатом
+        if info.get("timestamp"):
+            Path(str(path) + ".start").write_text(str(int(info["timestamp"])))
+    except OSError:
+        pass
     return path, title
 
 

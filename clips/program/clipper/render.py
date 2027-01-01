@@ -4,6 +4,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageOps
 
+from . import freelayout
 from . import subs
 from .config import FPS, H, W, canvas_size
 from .ffutil import cpu_threads, probe, run
@@ -85,6 +86,11 @@ def compute_blocks(plan, layout, src_size):
 
     want_cam = bool(plan.cam_on and cam)
     want_game = bool(plan.game_on and game)
+    if layout.get("out"):                                 # своя расстановка из окна «Расставить на кадре»
+        free = freelayout.blocks(layout["out"], {"cam": cam if want_cam else None, "game": game if want_game else None})
+        if free:
+            seam = int(layout["sub_y"] * H) + 45 if layout.get("sub_y") else None
+            return free, seam, len(free) == 1
     if want_cam and want_game:
         cam_h = int(_clamp(round(W / _rect_ar(cam, src_size)), 600, 960))
         game_h = BOTTOM - TOP - cam_h

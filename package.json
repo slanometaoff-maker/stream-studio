@@ -1,11 +1,13 @@
 {
   "name": "twitch-bot",
   "productName": "StreamStudio",
-  "version": "7.0.0",
+  "version": "10.0.0",
   "twitchClientId": "",
   "main": "main.js",
   "scripts": {
+    "test": "node --test tests/storage.test.js tests/bot.test.js tests/auth.test.js tests/orders.test.js tests/commands.test.js tests/control.test.js tests/music.test.js tests/widgets.test.js tests/community.test.js tests/jukebox.test.js tests/eco.test.js",
     "dist": "electron-builder --win --publish never",
+    "dist:test": "electron-builder --win --publish never -c.productName=StreamStudioTest -c.extraMetadata.productName=StreamStudioTest -c.extraMetadata.version=9.1.0 -c.appId=local.twitchbot.test -c.nsis.shortcutName=StreamStudioTest -c.publish.owner=slanometaoff-maker -c.publish.repo=stream-studio",
     "release": "electron-builder --win --publish always"
   },
   "dependencies": {
@@ -21,7 +23,9 @@
     "files": [
       "*.js",
       "public/**",
-      "package.json"
+      "package.json",
+      "core/**",
+      "bot/**"
     ],
     "win": {
       "target": "nsis",
